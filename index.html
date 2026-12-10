@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meetup World</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{
+  --fondo:#1b1230; --carta:#2a1d44; --testo:#f6eef7; --tenue:#b9a7c9;
+  --rosa:#ff5c8a; --oro:#ffc861; --errore:#ff8a8a; --ok:#8ce0b0; --bordo:#4a3a6b;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--testo);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+main{max-width:440px;margin:0 auto;padding:24px 18px 48px}
+h1{font-size:2rem;margin:8px 0 4px;letter-spacing:-.02em}
+h2{font-size:1.05rem;margin:26px 0 2px}
+.sotto{color:var(--tenue);margin:0 0 24px}
+.carta{background:var(--carta);border-radius:18px;padding:20px}
+label{display:block;font-size:.9rem;color:var(--tenue);margin:14px 0 4px}
+input,textarea,select{width:100%;padding:13px 14px;font-size:16px;font-family:inherit;
+  color:var(--testo);background:#1b1230;border:1.5px solid var(--bordo);border-radius:12px}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:3px solid var(--oro);outline-offset:1px}
+.coppia{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+button{width:100%;padding:14px;margin-top:16px;font-size:1rem;font-weight:700;
+  font-family:inherit;border:0;border-radius:12px;cursor:pointer;
+  background:var(--rosa);color:#2b0a18}
+button.secondario{background:transparent;color:var(--testo);border:1.5px solid var(--bordo)}
+button:disabled{opacity:.6}
+.nota{font-size:.85rem;color:var(--tenue);margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{width:auto;margin:0;padding:8px 14px;font-size:.95rem;font-weight:500;
+  background:transparent;color:var(--testo);border:1.5px solid var(--bordo);border-radius:999px}
+.chip[aria-pressed="true"]{background:var(--rosa);border-color:var(--rosa);color:#2b0a18;font-weight:700}
+#avviso{min-height:1.4em;margin:14px 0 0;font-size:.95rem}
+#avviso.err{color:var(--errore)} #avviso.ok{color:var(--ok)}
+.foto-box{display:flex;align-items:center;gap:16px}
+#anteprima{width:96px;height:96px;border-radius:50%;object-fit:cover;
+  background:#1b1230;border:2px solid var(--bordo);flex:none}
+#videoPrev{width:100%;max-height:360px;border-radius:12px;background:#000;margin-top:10px}
+#nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.corpo{white-space:pre-wrap;overflow-wrap:anywhere}
+audio{width:100%;margin-top:6px}
+#nav button{width:auto;flex:1 1 auto;margin:0;padding:10px 6px;font-size:.9rem;background:transparent;color:var(--testo);border:1.5px solid var(--bordo)}
+#nav button[aria-pressed="true"]{background:var(--rosa);border-color:var(--rosa);color:#2b0a18}
+#monNav{color:var(--oro);font-weight:700;font-size:.9rem;white-space:nowrap}
+.scheda{background:var(--carta);border-radius:18px;padding:16px;margin-top:14px}
+.scheda img{width:100%;max-height:340px;object-fit:cover;border-radius:12px}
+.scheda video{width:100%;border-radius:12px;margin-top:8px}
+.scheda h3{margin:10px 0 0}
+.scheda .chips{margin:8px 0}
+.tag{font-size:.85rem;padding:4px 10px;border-radius:999px;background:#1b1230}
+.riga{text-align:left;background:var(--carta);color:var(--testo)}
+#messaggi{height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:6px 0}
+.bolla{max-width:80%;padding:10px 12px;border-radius:14px;overflow-wrap:anywhere}
+.bolla p{margin:0}
+.bolla img,.bolla video{max-width:100%;border-radius:10px;display:block;margin-bottom:6px}
+.mia{align-self:flex-end;background:var(--rosa);color:#2b0a18}
+.sua{align-self:flex-start;background:var(--carta)}
+.monete{display:flex;justify-content:space-between;align-items:center;
+  background:#1b1230;border-radius:12px;padding:12px 14px;margin-top:18px}
+.monete b{color:var(--oro);font-size:1.3rem}
+.nascosto{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Meetup World</h1>
+  <p class="sotto">Incontra persone vere, a partire dalla tua città.</p>
+  <select id="lingua" aria-label="Lingua / Language" style="margin-bottom:16px">
+    <option value="it">Italiano</option>
+    <option value="en">English</option>
+    <option value="fr">Français</option>
+    <option value="es">Español</option>
+    <option value="de">Deutsch</option>
+    <option value="altro">Altre lingue / More languages</option>
+  </select>
+  <div id="gt"></div>
+
+  <section id="accesso" class="carta">
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="nome@esempio.it">
+    <label for="pass">Password (almeno 6 caratteri)</label>
+    <input id="pass" type="password" autocomplete="current-password">
+    <button id="bEntra">Entra</button>
+    <button id="bRegistra" class="secondario">Crea un account</button>
+  </section>
+
+  <nav id="nav" class="nascosto">
+    <button data-vai="scopri">Scopri</button>
+    <button data-vai="chat">Chat</button>
+    <button data-vai="posta">Posta</button>
+    <button data-vai="profilo">Profilo</button>
+    <button data-vai="borsellino" id="monNav"></button>
+  </nav>
+
+  <section id="profilo" class="carta nascosto">
+    <div class="foto-box">
+      <img id="anteprima" alt="La tua foto">
+      <div style="flex:1">
+        <label for="file" style="margin-top:0">La tua foto</label>
+        <input id="file" type="file" accept="image/*">
+      </div>
+    </div>
+
+    <h2>Video di presentazione</h2>
+    <p class="nota">Racconta chi sei in meno di un minuto. Massimo 45 MB.</p>
+    <input id="fileVideo" type="file" accept="video/*">
+    <video id="videoPrev" class="nascosto" controls playsinline></video>
+
+    <h2>Chi sei</h2>
+    <label for="nome">Nome</label>
+    <input id="nome" autocomplete="given-name">
+    <div class="coppia">
+      <div><label for="eta">Età (min. 18)</label>
+        <input id="eta" type="number" min="18" max="120" inputmode="numeric"></div>
+      <div><label for="altezza">Altezza (cm)</label>
+        <input id="altezza" type="number" min="120" max="230" inputmode="numeric"></div>
+    </div>
+    <div class="coppia">
+      <div><label for="paese">Paese</label><input id="paese" placeholder="Italia"></div>
+      <div><label for="citta">Città</label><input id="citta"></div>
+    </div>
+    <div class="coppia">
+      <div><label for="capelli">Capelli</label>
+        <select id="capelli"><option value="">Scegli</option>
+          <option>Neri</option><option>Castani</option><option>Biondi</option>
+          <option>Rossi</option><option>Grigi o bianchi</option><option>Altro</option></select></div>
+      <div><label for="occhi">Occhi</label>
+        <select id="occhi"><option value="">Scegli</option>
+          <option>Neri</option><option>Marroni</option><option>Nocciola</option>
+          <option>Verdi</option><option>Azzurri</option><option>Grigi</option></select></div>
+    </div>
+    <label for="lavoro">Lavoro</label>
+    <input id="lavoro" placeholder="Per esempio: elettricista">
+    <label for="cerco">Cosa cerchi</label>
+    <select id="cerco"><option value="">Scegli</option>
+      <option>Amicizia</option><option>Conoscere persone</option>
+      <option>Una relazione seria</option><option>Non lo so ancora</option></select>
+
+    <h2>Le tue passioni</h2>
+    <p class="nota">Scegli fino a 6.</p>
+    <div class="chips" id="passioni"></div>
+
+    <h2>Il tuo carattere</h2>
+    <p class="nota">Scegli fino a 6.</p>
+    <div class="chips" id="carattere"></div>
+
+    <label for="desc">Parlaci di te</label>
+    <textarea id="desc" rows="4"></textarea>
+
+    <button id="bSalva">Salva profilo</button>
+    <div class="monete"><span>Le tue monete</span><b id="monete">10</b></div>
+    <button id="bEsci" class="secondario">Esci</button>
+  </section>
+
+  <section id="scopri" class="nascosto">
+    <div class="coppia">
+      <input id="filtroNome" placeholder="Nome o lettera">
+      <input id="filtroCitta" placeholder="Città">
+    </div>
+    <div class="coppia" style="margin-top:12px">
+      <input id="etaDa" type="number" inputmode="numeric" min="18" max="120" placeholder="Età da">
+      <input id="etaA" type="number" inputmode="numeric" min="18" max="120" placeholder="Età a">
+    </div>
+    <button id="bCerca" class="secondario">Cerca</button>
+    <div id="elencoProfili"></div>
+  </section>
+
+  <section id="chat" class="nascosto">
+    <div id="listaChat"></div>
+    <div id="filoChat" class="nascosto">
+      <button id="bIndietro" class="secondario" style="margin-top:0">Tutte le chat</button>
+      <h2 id="nomeChat"></h2>
+      <button id="bVideo" class="secondario" style="margin-top:0">Videochiamata</button>
+      <div id="messaggi"></div>
+      <textarea id="testoMsg" rows="2" placeholder="Scrivi un messaggio (costa 1 moneta)"></textarea>
+      <input id="fileMsg" type="file" accept="image/*,video/*" style="margin-top:8px">
+      <button id="bVocaleChat" class="secondario">Registra un vocale</button>
+      <audio id="provaChat" class="nascosto" controls></audio>
+      <button id="bInvia">Invia</button>
+    </div>
+  </section>
+
+  <section id="posta" class="nascosto">
+    <div id="pLista">
+      <div class="coppia">
+        <button id="bRicevute" class="secondario" style="margin-top:0">Ricevute</button>
+        <button id="bInviate" class="secondario" style="margin-top:0">Inviate</button>
+      </div>
+      <button id="bNuova">Scrivi una lettera</button>
+      <div id="elencoLettere" style="margin-top:12px"></div>
+    </div>
+    <div id="pScrivi" class="carta nascosto">
+      <label for="lDest" style="margin-top:0">A chi</label>
+      <select id="lDest"></select>
+      <label for="lOgg">Oggetto</label>
+      <input id="lOgg" maxlength="120">
+      <label for="lTesto">Lettera</label>
+      <textarea id="lTesto" rows="8"></textarea>
+      <label for="lFile">Foto e video (massimo 5, 45 MB ciascuno)</label>
+      <input id="lFile" type="file" accept="image/*,video/*" multiple>
+      <button id="bVocaleLettera" class="secondario">Registra un vocale</button>
+      <audio id="provaLettera" class="nascosto" controls></audio>
+      <button id="bInviaLettera">Invia lettera (2 monete)</button>
+      <button id="bAnnullaLettera" class="secondario">Annulla</button>
+    </div>
+    <div id="pLeggi" class="carta nascosto"></div>
+  </section>
+
+  <section id="borsellino" class="nascosto">
+    <div class="carta">
+      <h2 style="margin-top:0">Il tuo borsellino</h2>
+      <div class="monete" style="margin-top:8px"><span>Monete</span><b id="saldo">0</b></div>
+      <p class="nota" style="margin-top:10px">Ogni messaggio costa 1 moneta.</p>
+    </div>
+    <div class="carta" style="margin-top:14px">
+      <h2 style="margin-top:0">Guadagna monete</h2>
+      <p class="nota">Guarda un video di 15 secondi e ricevi 3 monete. Massimo 10 video ogni 24 ore.</p>
+      <p id="conto" class="nascosto" style="font-weight:700;color:var(--oro)"></p>
+      <button id="bGuarda">Guarda un video</button>
+    </div>
+    <div class="carta" style="margin-top:14px">
+      <h2 id="titoloPro" style="margin-top:0">Passa a Pro</h2>
+      <p class="nota" id="testoPro"></p>
+      <ul id="vantaggi" class="nota" style="padding-left:18px;margin:0 0 4px">
+        <li>Messaggi illimitati, senza monete</li>
+        <li>Nessuna pubblicità e nessun video da guardare</li>
+        <li>Videochiamate illimitate</li>
+        <li>In arrivo: profilo evidenziato, badge Premium, traduzione dei messaggi</li>
+      </ul>
+      <button id="bPro">Mensile: 9,99 € / mese</button>
+      <button id="bProAnno" class="secondario">Annuale: 79,99 € / anno</button>
+    </div>
+  </section>
+
+  <p id="avviso" role="status"></p>
+</main>
+
+<script>
+const SUPABASE_URL = "https://ekpxyrnzdipbvcjsczea.supabase.co";
+const SUPABASE_KEY = "sb_publishable_3T0vhQJsEZhnzedCpZ4W8w_JTCs7mMm";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const PASSIONI = ["Cucinare","Musica","Viaggiare","Cinema","Sport","Palestra","Leggere",
+  "Ballare","Natura","Animali","Fotografia","Arte","Videogiochi","Moda","Fai da te","Motori"];
+const CARATTERE = ["Onesto","Premuroso","Simpatico","Dolce","Allegro","Sincero","Fedele",
+  "Calmo","Ambizioso","Romantico","Divertente","Paziente","Curioso","Generoso"];
+const MAX_SCELTE = 6;
+
+const $ = id => document.getElementById(id);
+const scelte = { passioni: new Set(), carattere: new Set() };
+let utente = null, profiloEsiste = false, fotoUrl = null, videoUrl = null;
+
+function mostraVideo(src){
+  const v = $("videoPrev");
+  v.src = src;
+  v.classList.remove("nascosto");
+}
+
+function avviso(testo, tipo){
+  const el = $("avviso");
+  el.textContent = tr(testo || "");
+  el.className = tipo || "";
+}
+
+function disegnaChips(gruppo, elenco){
+  const box = $(gruppo);
+  box.innerHTML = "";
+  elenco.forEach(voce => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.textContent = voce;
+    b.setAttribute("aria-pressed", scelte[gruppo].has(voce));
+    b.addEventListener("click", () => {
+      if(scelte[gruppo].has(voce)) scelte[gruppo].delete(voce);
+      else if(scelte[gruppo].size >= MAX_SCELTE) return avviso("Puoi sceglierne al massimo " + MAX_SCELTE + ".", "err");
+      else scelte[gruppo].add(voce);
+      avviso("");
+      b.setAttribute("aria-pressed", scelte[gruppo].has(voce));
+    });
+    box.appendChild(b);
+  });
+}
+
+async function registra(){
+  avviso("");
+  const email = $("email").value.trim(), password = $("pass").value;
+  if(!email || password.length < 6) return avviso("Inserisci un'email e una password di almeno 6 caratteri.", "err");
+  const {data, error} = await sb.auth.signUp({email, password});
+  if(error) return avviso(error.message, "err");
+  if(data.session) return avvia();
+  avviso("Account creato. Apri l'email che ti abbiamo mandato, conferma, poi premi Entra.", "ok");
+}
+
+async function entra(){
+  avviso("");
+  const {error} = await sb.auth.signInWithPassword({
+    email: $("email").value.trim(), password: $("pass").value
+  });
+  if(error) return avviso("Email o password non corrette, oppure email non ancora confermata.", "err");
+  avvia();
+}
+
+async function esci(){
+  await sb.auth.signOut();
+  location.reload();
+}
+
+async function avvia(){
+  const {data} = await sb.auth.getUser();
+  if(!data || !data.user) return;
+  utente = data.user;
+  $("accesso").classList.add("nascosto");
+  $("nav").classList.remove("nascosto");
+  avviso("");
+
+  const {data:p, error} = await sb.from("profiles").select("*").eq("id", utente.id).maybeSingle();
+  if(error) return avviso("Non riesco a leggere il profilo: " + error.message, "err");
+  profiloEsiste = !!p;
+  if(p){
+    $("nome").value = p.display_name || "";
+    $("eta").value = p.eta || "";
+    $("altezza").value = p.altezza || "";
+    $("paese").value = p.paese || "";
+    $("citta").value = p.citta || "";
+    $("capelli").value = p.capelli || "";
+    $("occhi").value = p.occhi || "";
+    $("lavoro").value = p.lavoro || "";
+    $("cerco").value = p.cerco || "";
+    $("desc").value = p.descrizione || "";
+    scelte.passioni = new Set(p.passioni || []);
+    scelte.carattere = new Set(p.carattere || []);
+    fotoUrl = p.foto_url || null;
+    if(fotoUrl) $("anteprima").src = fotoUrl;
+    videoUrl = p.video_url || null;
+    if(videoUrl) mostraVideo(videoUrl);
+    $("monete").textContent = p.monete ?? 10;
+  }
+  disegnaChips("passioni", PASSIONI);
+  disegnaChips("carattere", CARATTERE);
+  vai(p && p.display_name && p.eta ? "scopri" : "profilo");
+}
+
+async function salva(){
+  avviso("");
+  const eta = parseInt($("eta").value, 10);
+  const altezza = parseInt($("altezza").value, 10) || null;
+  if(!$("nome").value.trim()) return avviso("Scrivi il tuo nome.", "err");
+  if(!eta || eta < 18) return avviso("Il sito è riservato a chi ha almeno 18 anni.", "err");
+  if(altezza && (altezza < 120 || altezza > 230)) return avviso("L'altezza deve essere tra 120 e 230 cm.", "err");
+
+  $("bSalva").disabled = true;
+  try{
+    const f = $("file").files[0];
+    if(f){
+      const percorso = utente.id + "/avatar";
+      const {error:eFoto} = await sb.storage.from("foto").upload(percorso, f, {upsert:true, contentType:f.type});
+      if(eFoto) throw eFoto;
+      fotoUrl = sb.storage.from("foto").getPublicUrl(percorso).data.publicUrl + "?t=" + Date.now();
+    }
+    const v = $("fileVideo").files[0];
+    if(v){
+      if(v.size > 45 * 1024 * 1024) throw new Error("Il video è troppo grande: massimo 45 MB.");
+      avviso("Sto caricando il video, attendi...");
+      const percorsoV = utente.id + "/presentazione";
+      const {error:eVideo} = await sb.storage.from("foto").upload(percorsoV, v, {upsert:true, contentType:v.type});
+      if(eVideo) throw eVideo;
+      videoUrl = sb.storage.from("foto").getPublicUrl(percorsoV).data.publicUrl + "?t=" + Date.now();
+    }
+    const campi = {
+      video_url: videoUrl,
+      display_name: $("nome").value.trim(),
+      eta, altezza,
+      paese: $("paese").value.trim(),
+      citta: $("citta").value.trim(),
+      capelli: $("capelli").value || null,
+      occhi: $("occhi").value || null,
+      lavoro: $("lavoro").value.trim(),
+      cerco: $("cerco").value || null,
+      passioni: [...scelte.passioni],
+      carattere: [...scelte.carattere],
+      descrizione: $("desc").value.trim(),
+      foto_url: fotoUrl
+    };
+    const {error} = profiloEsiste
+      ? await sb.from("profiles").update(campi).eq("id", utente.id)
+      : await sb.from("profiles").insert({id: utente.id, ...campi});
+    if(error) throw error;
+    profiloEsiste = true;
+    avviso("Profilo salvato.", "ok");
+  }catch(e){
+    avviso("Non è stato possibile salvare: " + (e.message || e), "err");
+  }finally{
+    $("bSalva").disabled = false;
+  }
+}
+
+const SEZIONI = ["scopri", "chat", "posta", "profilo", "borsellino"];
+let conCh = null, timer = null;
+
+function el(tag, cls, testo){
+  const e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(testo) e.textContent = testo;
+  return e;
+}
+function urlSicuro(u){ return u && u.startsWith(SUPABASE_URL) ? u : ""; }
+
+function vai(s){
+  SEZIONI.forEach(x => $(x).classList.toggle("nascosto", x !== s));
+  document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.vai === s));
+  avviso("");
+  clearInterval(timer);
+  aggiornaMonete();
+  if(s === "scopri") caricaScopri();
+  if(s === "chat") conCh ? apriChat(conCh) : elencoChat();
+  if(s === "borsellino") caricaBorsellino();
+  if(s === "posta"){ cassetta = "ricevute"; caricaPosta(); }
+}
+
+async function aggiornaMonete(){
+  const {data} = await sb.from("profiles").select("monete,pro").eq("id", utente.id).maybeSingle();
+  if(!data) return;
+  $("monete").textContent = data.monete ?? 10;
+  $("monNav").textContent = data.pro ? "Pro" : (data.monete ?? 10) + " " + tr("monete");
+}
+
+async function caricaScopri(){
+  const box = $("elencoProfili");
+  box.textContent = "Carico i profili...";
+  let q = sb.from("profiles").select("*").neq("id", utente.id).not("display_name", "is", null).limit(50);
+  const n = $("filtroNome").value.trim();
+  if(n) q = q.ilike("display_name", n + "%");
+  const c = $("filtroCitta").value.trim();
+  if(c) q = q.ilike("citta", "%" + c + "%");
+  const da = parseInt($("etaDa").value, 10), a = parseInt($("etaA").value, 10);
+  if(da) q = q.gte("eta", da);
+  if(a) q = q.lte("eta", a);
+  const {data, error} = await q;
+  if(error) return avviso("Non riesco a caricare i profili: " + error.message, "err");
+  box.textContent = "";
+  if(!data.length){ box.textContent = "Nessun profilo trovato. Per provare, crea un secondo account."; return; }
+  data.forEach(p => box.appendChild(schedaProfilo(p)));
+}
+
+function schedaProfilo(p){
+  const s = el("article", "scheda");
+  if(urlSicuro(p.foto_url)){ const i = el("img"); i.alt = ""; i.src = p.foto_url; s.appendChild(i); }
+  s.appendChild(el("h3", "", p.display_name + (p.eta ? ", " + p.eta : "")));
+  const dove = [p.citta, p.paese].filter(Boolean).join(", ");
+  if(dove) s.appendChild(el("p", "nota", dove));
+  const fisico = [p.altezza ? p.altezza + " cm" : "", p.capelli ? "capelli " + p.capelli.toLowerCase() : "",
+    p.occhi ? "occhi " + p.occhi.toLowerCase() : ""].filter(Boolean).join(", ");
+  if(fisico) s.appendChild(el("p", "nota", fisico));
+  if(p.lavoro) s.appendChild(el("p", "", p.lavoro));
+  if(p.cerco) s.appendChild(el("p", "nota", "Cerca: " + p.cerco));
+  const tag = [...(p.passioni || []), ...(p.carattere || [])];
+  if(tag.length){ const c = el("div", "chips"); tag.forEach(t => c.appendChild(el("span", "tag", t))); s.appendChild(c); }
+  if(p.descrizione) s.appendChild(el("p", "", p.descrizione));
+  if(urlSicuro(p.video_url)){
+    const v = el("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.src = p.video_url;
+    s.appendChild(v);
+  }
+  const b = el("button", "", "Scrivi a " + p.display_name);
+  b.addEventListener("click", () => { conCh = {id: p.id, nome: p.display_name}; vai("chat"); });
+  s.appendChild(b);
+  return s;
+}
+
+async function elencoChat(){
+  conCh = null;
+  clearInterval(timer);
+  $("listaChat").classList.remove("nascosto");
+  $("filoChat").classList.add("nascosto");
+  const lista = $("listaChat");
+  lista.textContent = "Carico le chat...";
+  const {data:msg, error} = await sb.from("messaggi").select("da_id,a_id").order("creato_il", {ascending:false}).limit(200);
+  if(error) return avviso("Non riesco a caricare le chat: " + error.message, "err");
+  const altri = [];
+  (msg || []).forEach(m => { const id = m.da_id === utente.id ? m.a_id : m.da_id; if(!altri.includes(id)) altri.push(id); });
+  lista.textContent = "";
+  if(!altri.length){ lista.textContent = "Non hai ancora conversazioni. Vai su Scopri e scrivi a qualcuno."; return; }
+  const {data:profili} = await sb.from("profiles").select("id,display_name").in("id", altri);
+  altri.forEach(id => {
+    const p = (profili || []).find(x => x.id === id);
+    const nome = p && p.display_name ? p.display_name : "Utente";
+    const b = el("button", "riga", nome);
+    b.addEventListener("click", () => { conCh = {id, nome}; apriChat(conCh); });
+    lista.appendChild(b);
+  });
+}
+
+async function apriChat(c){
+  $("listaChat").classList.add("nascosto");
+  $("filoChat").classList.remove("nascosto");
+  $("nomeChat").textContent = c.nome;
+  await caricaMessaggi();
+  $("messaggi").scrollTop = $("messaggi").scrollHeight;
+  clearInterval(timer);
+  timer = setInterval(caricaMessaggi, 5000);
+}
+
+async function caricaMessaggi(){
+  if(!conCh) return;
+  const io = utente.id, lui = conCh.id;
+  const {data, error} = await sb.from("messaggi").select("*")
+    .or("and(da_id.eq." + io + ",a_id.eq." + lui + "),and(da_id.eq." + lui + ",a_id.eq." + io + ")")
+    .order("creato_il", {ascending:true}).limit(200);
+  if(error) return avviso("Non riesco a caricare i messaggi: " + error.message, "err");
+  const box = $("messaggi");
+  const inFondo = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.textContent = "";
+  data.forEach(m => {
+    const b = el("div", "bolla " + (m.da_id === io ? "mia" : "sua"));
+    if(urlSicuro(m.media_url)) b.appendChild(creaMedia(m.media_tipo, m.media_url));
+    if(m.testo) b.appendChild(el("p", "", m.testo));
+    box.appendChild(b);
+  });
+  if(inFondo) box.scrollTop = box.scrollHeight;
+}
+
+async function invia(){
+  if(!conCh) return;
+  const testo = $("testoMsg").value.trim();
+  const f = vocaleChat || $("fileMsg").files[0];
+  if(!testo && !f) return;
+  $("bInvia").disabled = true;
+  avviso("");
+  try{
+    let url = null, tipo = null;
+    if(f){
+      if(f.size > 45 * 1024 * 1024) throw new Error("File troppo grande: massimo 45 MB.");
+      const percorso = utente.id + "/chat/" + Date.now();
+      const {error:e1} = await sb.storage.from("foto").upload(percorso, f, {contentType: f.type});
+      if(e1) throw e1;
+      url = sb.storage.from("foto").getPublicUrl(percorso).data.publicUrl;
+      tipo = f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "audio" : "foto";
+    }
+    const {error} = await sb.rpc("invia_messaggio", {destinatario: conCh.id, testo_msg: testo, url_media: url, tipo_media: tipo});
+    if(error) throw error;
+    $("testoMsg").value = "";
+    $("fileMsg").value = "";
+    vocaleChat = null;
+    $("provaChat").classList.add("nascosto");
+    await caricaMessaggi();
+    $("messaggi").scrollTop = $("messaggi").scrollHeight;
+    await aggiornaMonete();
+  }catch(e){
+    const t = String(e.message || e);
+    avviso(t.includes("Monete finite") ? "Hai finito le monete." : "Messaggio non inviato: " + t, "err");
+  }finally{
+    $("bInvia").disabled = false;
+  }
+}
+
+let vocaleChat = null, vocaleLettera = null, reg = null;
+
+function creaMedia(tipo, url){
+  const x = el(tipo === "video" ? "video" : tipo === "audio" ? "audio" : "img");
+  if(tipo === "video" || tipo === "audio"){ x.controls = true; x.preload = "metadata"; }
+  if(tipo === "video") x.playsInline = true;
+  x.src = url;
+  return x;
+}
+
+async function vocale(btn, quando){
+  if(reg){ reg.stop(); return; }
+  try{
+    const flusso = await navigator.mediaDevices.getUserMedia({audio: true});
+    const tipi = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"];
+    const mime = tipi.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+    const pezzi = [];
+    const etichetta = btn.textContent;
+    let sec = 0;
+    reg = new MediaRecorder(flusso, mime ? {mimeType: mime} : {});
+    btn.textContent = "Ferma e salva (0 s)";
+    const t = setInterval(() => {
+      sec++;
+      btn.textContent = "Ferma e salva (" + sec + " s)";
+      if(sec >= 120 && reg) reg.stop();
+    }, 1000);
+    reg.ondataavailable = e => pezzi.push(e.data);
+    reg.onstop = () => {
+      clearInterval(t);
+      flusso.getTracks().forEach(x => x.stop());
+      const tipo = (reg.mimeType || mime || "audio/webm").split(";")[0];
+      reg = null;
+      btn.textContent = etichetta;
+      quando(new File(pezzi, "vocale." + (tipo.includes("mp4") ? "m4a" : "webm"), {type: tipo}));
+    };
+    reg.start();
+  }catch(e){
+    reg = null;
+    avviso("Non riesco a usare il microfono: consenti l'accesso e riprova.", "err");
+  }
+}
+
+let cassetta = "ricevute";
+
+function mostraPosta(v){
+  ["pLista", "pScrivi", "pLeggi"].forEach(x => $(x).classList.toggle("nascosto", x !== v));
+}
+
+async function caricaPosta(){
+  mostraPosta("pLista");
+  const box = $("elencoLettere");
+  box.textContent = "Carico la posta...";
+  const ric = cassetta === "ricevute";
+  const {data, error} = await sb.from("lettere").select("*")
+    .eq(ric ? "a_id" : "da_id", utente.id).order("creato_il", {ascending:false}).limit(100);
+  if(error) return avviso("Non riesco a caricare la posta: " + error.message, "err");
+  box.textContent = "";
+  if(!data.length){ box.textContent = ric ? "Nessuna lettera ricevuta." : "Non hai ancora inviato lettere."; return; }
+  const ids = [...new Set(data.map(l => ric ? l.da_id : l.a_id))];
+  const {data:pr} = await sb.from("profiles").select("id,display_name").in("id", ids);
+  const nome = id => ((pr || []).find(p => p.id === id) || {}).display_name || "Utente";
+  data.forEach(l => {
+    const altro = nome(ric ? l.da_id : l.a_id);
+    const b = el("button", "riga", (ric && !l.letta ? "● " : "") + (l.oggetto || "(senza oggetto)") + " - " + altro);
+    b.addEventListener("click", () => apriLettera(l, altro, ric));
+    box.appendChild(b);
+  });
+}
+
+async function apriLettera(l, altro, ric){
+  mostraPosta("pLeggi");
+  const c = $("pLeggi");
+  c.textContent = "";
+  c.appendChild(el("h2", "", l.oggetto || "(senza oggetto)"));
+  c.appendChild(el("p", "nota", (ric ? "Da " : "A ") + altro + ", " + new Date(l.creato_il).toLocaleString("it-IT")));
+  c.appendChild(el("p", "corpo", l.testo || ""));
+  (l.allegati || []).forEach(a => {
+    if(!urlSicuro(a.url)) return;
+    const x = creaMedia(a.tipo, a.url);
+    x.style.cssText = "width:100%;border-radius:12px;margin-top:10px";
+    c.appendChild(x);
+  });
+  if(ric){
+    const r = el("button", "", "Rispondi");
+    r.addEventListener("click", () => nuovaLettera(l.da_id, "Re: " + (l.oggetto || "")));
+    c.appendChild(r);
+  }
+  const i = el("button", "secondario", "Indietro");
+  i.addEventListener("click", caricaPosta);
+  c.appendChild(i);
+  if(ric && !l.letta) await sb.from("lettere").update({letta:true}).eq("id", l.id);
+}
+
+async function nuovaLettera(destId, oggetto){
+  mostraPosta("pScrivi");
+  const {data} = await sb.from("profiles").select("id,display_name,citta")
+    .neq("id", utente.id).not("display_name", "is", null).limit(200);
+  const s = $("lDest");
+  s.textContent = "";
+  (data || []).forEach(p => {
+    const o = el("option", "", p.display_name + (p.citta ? " (" + p.citta + ")" : ""));
+    o.value = p.id;
+    s.appendChild(o);
+  });
+  if(destId) s.value = destId;
+  $("lOgg").value = oggetto || "";
+  $("lTesto").value = "";
+  $("lFile").value = "";
+  vocaleLettera = null;
+  $("provaLettera").classList.add("nascosto");
+}
+
+async function inviaLettera(){
+  const dest = $("lDest").value, testo = $("lTesto").value.trim(), file = [...$("lFile").files];
+  if(vocaleLettera) file.push(vocaleLettera);
+  if(!dest) return avviso("Scegli a chi scrivere.", "err");
+  if(!testo && !file.length) return avviso("Scrivi qualcosa o allega un file.", "err");
+  if(file.length > 5) return avviso("Puoi allegare al massimo 5 file.", "err");
+  $("bInviaLettera").disabled = true;
+  avviso("Invio in corso...");
+  try{
+    const allegati = [];
+    for(const f of file){
+      if(f.size > 45 * 1024 * 1024) throw new Error("Un file supera i 45 MB.");
+      const p = utente.id + "/posta/" + Date.now() + "-" + allegati.length;
+      const {error:e1} = await sb.storage.from("foto").upload(p, f, {contentType: f.type});
+      if(e1) throw e1;
+      allegati.push({url: sb.storage.from("foto").getPublicUrl(p).data.publicUrl,
+        tipo: f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "audio" : "foto"});
+    }
+    const {error} = await sb.rpc("invia_lettera", {destinatario: dest, oggetto_l: $("lOgg").value.trim(),
+      testo_l: testo, allegati_l: allegati});
+    if(error) throw error;
+    await aggiornaMonete();
+    cassetta = "inviate";
+    await caricaPosta();
+    avviso("Lettera inviata.", "ok");
+  }catch(e){
+    const t = String(e.message || e);
+    avviso(t.includes("Monete finite") ? "Servono 2 monete per inviare una lettera." : "Lettera non inviata: " + t, "err");
+  }finally{
+    $("bInviaLettera").disabled = false;
+  }
+}
+
+let lingua = "it";
+const RIGHE = [
+["Incontra persone vere, a partire dalla tua città.","Meet real people, starting from your city.","Rencontrez de vraies personnes, près de chez vous.","Conoce gente real, empezando por tu ciudad.","Lerne echte Menschen kennen, zuerst in deiner Stadt."],
+["Email","Email","E-mail","Correo electrónico","E-Mail"],
+["Password (almeno 6 caratteri)","Password (at least 6 characters)","Mot de passe (6 caractères minimum)","Contraseña (mínimo 6 caracteres)","Passwort (mindestens 6 Zeichen)"],
+["Entra","Log in","Se connecter","Entrar","Anmelden"],
+["Crea un account","Create an account","Créer un compte","Crear una cuenta","Konto erstellen"],
+["Scopri","Discover","Découvrir","Descubrir","Entdecken"],
+["Posta","Mail","Courrier","Correo","Post"],
+["Profilo","Profile","Profil","Perfil","Profil"],
+["monete","coins","pièces","monedas","Münzen"],
+["La tua foto","Your photo","Votre photo","Tu foto","Dein Foto"],
+["Video di presentazione","Introduction video","Vidéo de présentation","Vídeo de presentación","Vorstellungsvideo"],
+["Racconta chi sei in meno di un minuto. Massimo 45 MB.","Tell us who you are in under a minute. Max 45 MB.","Dites qui vous êtes en moins d'une minute. 45 Mo maximum.","Cuéntanos quién eres en menos de un minuto. Máximo 45 MB.","Erzähl in unter einer Minute, wer du bist. Maximal 45 MB."],
+["Chi sei","About you","Qui êtes-vous","Quién eres","Über dich"],
+["Nome","Name","Prénom","Nombre","Name"],
+["Età (min. 18)","Age (min. 18)","Âge (18 ans min.)","Edad (mín. 18)","Alter (min. 18)"],
+["Altezza (cm)","Height (cm)","Taille (cm)","Altura (cm)","Größe (cm)"],
+["Paese","Country","Pays","País","Land"],
+["Città","City","Ville","Ciudad","Stadt"],
+["Capelli","Hair","Cheveux","Cabello","Haare"],
+["Occhi","Eyes","Yeux","Ojos","Augen"],
+["Lavoro","Job","Métier","Trabajo","Beruf"],
+["Cosa cerchi","What you are looking for","Ce que vous cherchez","Qué buscas","Was du suchst"],
+["Le tue passioni","Your interests","Vos passions","Tus pasiones","Deine Interessen"],
+["Scegli fino a 6.","Choose up to 6.","Choisissez-en jusqu'à 6.","Elige hasta 6.","Wähle bis zu 6."],
+["Il tuo carattere","Your personality","Votre caractère","Tu carácter","Dein Charakter"],
+["Parlaci di te","Tell us about yourself","Parlez-nous de vous","Cuéntanos sobre ti","Erzähl uns von dir"],
+["Salva profilo","Save profile","Enregistrer le profil","Guardar perfil","Profil speichern"],
+["Le tue monete","Your coins","Vos pièces","Tus monedas","Deine Münzen"],
+["Esci","Log out","Se déconnecter","Salir","Abmelden"],
+["Nome o lettera","Name or letter","Prénom ou lettre","Nombre o letra","Name oder Buchstabe"],
+["Età da","Age from","Âge de","Edad desde","Alter von"],
+["Età a","Age to","Âge à","Edad hasta","Alter bis"],
+["Per esempio: elettricista","For example: electrician","Par exemple : électricien","Por ejemplo: electricista","Zum Beispiel: Elektriker"],
+["Cerca","Search","Rechercher","Buscar","Suchen"],
+["Tutte le chat","All chats","Toutes les discussions","Todos los chats","Alle Chats"],
+["Videochiamata","Video call","Appel vidéo","Videollamada","Videoanruf"],
+["Invia","Send","Envoyer","Enviar","Senden"],
+["Registra un vocale","Record a voice message","Enregistrer un vocal","Grabar un audio","Sprachnachricht aufnehmen"],
+["Scrivi un messaggio (costa 1 moneta)","Write a message (costs 1 coin)","Écrivez un message (coûte 1 pièce)","Escribe un mensaje (cuesta 1 moneda)","Schreibe eine Nachricht (kostet 1 Münze)"],
+["Non hai ancora conversazioni. Vai su Scopri e scrivi a qualcuno.","You have no conversations yet. Go to Discover and write to someone.","Vous n'avez pas encore de conversation. Allez dans Découvrir et écrivez à quelqu'un.","Aún no tienes conversaciones. Ve a Descubrir y escribe a alguien.","Du hast noch keine Unterhaltungen. Geh zu Entdecken und schreibe jemandem."],
+["Ricevute","Received","Reçues","Recibidas","Empfangen"],
+["Inviate","Sent","Envoyées","Enviadas","Gesendet"],
+["Scrivi una lettera","Write a letter","Écrire une lettre","Escribir una carta","Brief schreiben"],
+["A chi","To","À qui","Para","An"],
+["Oggetto","Subject","Objet","Asunto","Betreff"],
+["Lettera","Letter","Lettre","Carta","Brief"],
+["Foto e video (massimo 5, 45 MB ciascuno)","Photos and videos (max 5, 45 MB each)","Photos et vidéos (5 maximum, 45 Mo chacun)","Fotos y vídeos (máximo 5, 45 MB cada uno)","Fotos und Videos (maximal 5, je 45 MB)"],
+["Invia lettera (2 monete)","Send letter (2 coins)","Envoyer la lettre (2 pièces)","Enviar carta (2 monedas)","Brief senden (2 Münzen)"],
+["Annulla","Cancel","Annuler","Cancelar","Abbrechen"],
+["Rispondi","Reply","Répondre","Responder","Antworten"],
+["Indietro","Back","Retour","Atrás","Zurück"],
+["Nessuna lettera ricevuta.","No letters received.","Aucune lettre reçue.","No hay cartas recibidas.","Keine Briefe empfangen."],
+["Il tuo borsellino","Your wallet","Votre portefeuille","Tu monedero","Deine Geldbörse"],
+["Monete","Coins","Pièces","Monedas","Münzen"],
+["Ogni messaggio costa 1 moneta.","Each message costs 1 coin.","Chaque message coûte 1 pièce.","Cada mensaje cuesta 1 moneda.","Jede Nachricht kostet 1 Münze."],
+["Guadagna monete","Earn coins","Gagnez des pièces","Gana monedas","Münzen verdienen"],
+["Guarda un video di 15 secondi e ricevi 3 monete. Massimo 10 video ogni 24 ore.","Watch a 15-second video and get 3 coins. Up to 10 videos every 24 hours.","Regardez une vidéo de 15 secondes et recevez 3 pièces. 10 vidéos maximum par 24 heures.","Mira un vídeo de 15 segundos y recibe 3 monedas. Máximo 10 vídeos cada 24 horas.","Sieh dir ein 15-Sekunden-Video an und erhalte 3 Münzen. Maximal 10 Videos alle 24 Stunden."],
+["Guarda un video","Watch a video","Regarder une vidéo","Ver un vídeo","Video ansehen"],
+["Passa a Pro","Go Pro","Passer à Pro","Pasar a Pro","Pro werden"],
+["Messaggi illimitati, senza monete","Unlimited messages, no coins","Messages illimités, sans pièces","Mensajes ilimitados, sin monedas","Unbegrenzte Nachrichten, ohne Münzen"],
+["Nessuna pubblicità e nessun video da guardare","No ads and no videos to watch","Aucune publicité, aucune vidéo à regarder","Sin anuncios ni vídeos que ver","Keine Werbung und keine Videos"],
+["Videochiamate illimitate","Unlimited video calls","Appels vidéo illimités","Videollamadas ilimitadas","Unbegrenzte Videoanrufe"],
+["In arrivo: profilo evidenziato, badge Premium, traduzione dei messaggi","Coming soon: highlighted profile, Premium badge, message translation","Bientôt : profil mis en avant, badge Premium, traduction des messages","Próximamente: perfil destacado, insignia Premium, traducción de mensajes","Demnächst: hervorgehobenes Profil, Premium-Abzeichen, Nachrichtenübersetzung"],
+["Mensile: 9,99 € / mese","Monthly: €9.99 / month","Mensuel : 9,99 € / mois","Mensual: 9,99 € / mes","Monatlich: 9,99 € / Monat"],
+["Annuale: 79,99 € / anno","Yearly: €79.99 / year","Annuel : 79,99 € / an","Anual: 79,99 € / año","Jährlich: 79,99 € / Jahr"],
+["Profilo salvato.","Profile saved.","Profil enregistré.","Perfil guardado.","Profil gespeichert."],
+["Hai finito le monete.","You have run out of coins.","Vous n'avez plus de pièces.","Te has quedado sin monedas.","Deine Münzen sind aufgebraucht."],
+["Email o password non corrette, oppure email non ancora confermata.","Wrong email or password, or email not confirmed yet.","E-mail ou mot de passe incorrect, ou e-mail pas encore confirmé.","Correo o contraseña incorrectos, o correo aún sin confirmar.","E-Mail oder Passwort falsch, oder E-Mail noch nicht bestätigt."],
+["Scrivi il tuo nome.","Write your name.","Écrivez votre prénom.","Escribe tu nombre.","Schreibe deinen Namen."],
+["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
+["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."]
+];
+const DIZ = {};
+RIGHE.forEach(r => { DIZ[r[0]] = {en: r[1], fr: r[2], es: r[3], de: r[4]}; });
+const tr = s => lingua === "it" ? s : ((DIZ[s] || {})[lingua] || s);
+
+function traduci(radice){
+  const w = document.createTreeWalker(radice, NodeFilter.SHOW_TEXT);
+  let n;
+  while((n = w.nextNode())){
+    if(n.parentNode.closest("script,style,option,textarea,select")) continue;
+    if(n.__it === undefined){
+      const t = n.nodeValue.trim();
+      n.__it = DIZ[t] ? t : null;
+    }
+    if(n.__it) n.nodeValue = tr(n.__it);
+  }
+  radice.querySelectorAll("[placeholder]").forEach(e => {
+    if(e.dataset.it === undefined) e.dataset.it = DIZ[e.placeholder] ? e.placeholder : "";
+    if(e.dataset.it) e.placeholder = tr(e.dataset.it);
+  });
+}
+
+function altreLingue(){
+  if(document.getElementById("gtScript")) return;
+  window.googleTranslateElementInit = () =>
+    new google.translate.TranslateElement({pageLanguage: "it", autoDisplay: false}, "gt");
+  const s = document.createElement("script");
+  s.id = "gtScript";
+  s.src = "https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit";
+  document.head.appendChild(s);
+}
+
+function cambiaLingua(l){
+  if(l === "altro"){ $("lingua").value = lingua; altreLingue(); return; }
+  lingua = l;
+  try{ localStorage.setItem("lingua", l); }catch(e){}
+  document.documentElement.lang = l;
+  traduci(document.body);
+  if(utente) aggiornaMonete();
+}
+
+let ritardo;
+new MutationObserver(() => {
+  if(lingua === "it") return;
+  clearTimeout(ritardo);
+  ritardo = setTimeout(() => traduci(document.body), 50);
+}).observe(document.body, {childList: true, subtree: true});
+
+const PREZZO_PRO = "9,99 € al mese oppure 79,99 € all'anno (risparmi circa il 33%)";
+const SECONDI_VIDEO = 15;
+
+async function caricaBorsellino(){
+  const {data} = await sb.from("profiles").select("monete,pro").eq("id", utente.id).maybeSingle();
+  if(!data) return;
+  $("saldo").textContent = data.pro ? "Illimitate" : (data.monete ?? 0);
+  $("titoloPro").textContent = data.pro ? "Sei Pro" : "Passa a Pro";
+  $("testoPro").textContent = data.pro
+    ? "Messaggi illimitati, senza usare monete."
+    : "Messaggi illimitati, senza monete e senza guardare video. " + PREZZO_PRO + ".";
+  $("bPro").classList.toggle("nascosto", !!data.pro);
+  $("bProAnno").classList.toggle("nascosto", !!data.pro);
+  $("vantaggi").classList.toggle("nascosto", !!data.pro);
+}
+
+async function guardaVideo(){
+  $("bGuarda").disabled = true;
+  avviso("");
+  try{
+    const {data:rid, error} = await sb.rpc("inizia_video");
+    if(error) throw error;
+    const conto = $("conto");
+    conto.classList.remove("nascosto");
+    for(let s = SECONDI_VIDEO; s > 0; s--){
+      conto.textContent = "Qui comparirà la pubblicità. Ancora " + s + " secondi...";
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    conto.classList.add("nascosto");
+    const {error:e2} = await sb.rpc("riscuoti_video", {rid});
+    if(e2) throw e2;
+    avviso("Hai ricevuto 3 monete.", "ok");
+    await aggiornaMonete();
+    await caricaBorsellino();
+  }catch(e){
+    $("conto").classList.add("nascosto");
+    const t = String(e.message || e);
+    avviso(t.includes("Limite") ? "Hai già guardato 10 video: riprova tra qualche ora." : "Non riesco a darti le monete: " + t, "err");
+  }finally{
+    $("bGuarda").disabled = false;
+  }
+}
+
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0];
+  if(f) $("anteprima").src = URL.createObjectURL(f);
+});
+$("fileVideo").addEventListener("change", () => {
+  const v = $("fileVideo").files[0];
+  if(v) mostraVideo(URL.createObjectURL(v));
+});
+$("bEntra").addEventListener("click", entra);
+$("bRegistra").addEventListener("click", registra);
+$("bSalva").addEventListener("click", salva);
+$("bEsci").addEventListener("click", esci);
+document.querySelectorAll("#nav button").forEach(b => b.addEventListener("click", () => {
+  if(b.dataset.vai === "chat") conCh = null;
+  vai(b.dataset.vai);
+}));
+$("bCerca").addEventListener("click", caricaScopri);
+$("bIndietro").addEventListener("click", elencoChat);
+$("bInvia").addEventListener("click", invia);
+$("bGuarda").addEventListener("click", guardaVideo);
+$("bRicevute").addEventListener("click", () => { cassetta = "ricevute"; caricaPosta(); });
+$("bInviate").addEventListener("click", () => { cassetta = "inviate"; caricaPosta(); });
+$("bNuova").addEventListener("click", () => nuovaLettera());
+$("bInviaLettera").addEventListener("click", inviaLettera);
+$("bAnnullaLettera").addEventListener("click", caricaPosta);
+$("bVocaleChat").addEventListener("click", () => vocale($("bVocaleChat"), f => {
+  vocaleChat = f;
+  $("provaChat").src = URL.createObjectURL(f);
+  $("provaChat").classList.remove("nascosto");
+}));
+$("bVocaleLettera").addEventListener("click", () => vocale($("bVocaleLettera"), f => {
+  vocaleLettera = f;
+  $("provaLettera").src = URL.createObjectURL(f);
+  $("provaLettera").classList.remove("nascosto");
+}));
+["bPro", "bProAnno"].forEach(id => $(id).addEventListener("click", () =>
+  avviso("Il pagamento di Pro si attiverà quando il sito sarà online e collegato a un servizio di pagamento.", "")));
+$("bVideo").addEventListener("click", () => {
+  if(!conCh) return;
+  const stanza = "meetupworld" + [utente.id, conCh.id].sort().join("").replace(/-/g, "");
+  window.open("https://meet.jit.si/" + stanza + "#config.prejoinPageEnabled=false", "_blank", "noopener");
+});
+
+try{ lingua = localStorage.getItem("lingua") || "it"; }catch(e){}
+$("lingua").value = lingua;
+$("lingua").addEventListener("change", e => cambiaLingua(e.target.value));
+document.documentElement.lang = lingua;
+traduci(document.body);
+avvia();
+</script>
+</body>
+</html>
