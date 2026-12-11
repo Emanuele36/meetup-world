@@ -601,12 +601,13 @@ function aggiungiTraduci(contenitore, testo){
   const b = el("button", "secondario", "Traduci");
   b.style.cssText = stile;
   const r = el("p", "nota nascosto");
-  let fatta = "";
+  r.dataset.trad = "1";
+  let fatta = "", fattaLingua = "";
   b.addEventListener("click", async () => {
     if(!r.classList.contains("nascosto")){ r.classList.add("nascosto"); return; }
-    if(!fatta){
+    if(!fatta || fattaLingua !== lingua){
       b.disabled = true;
-      try{ fatta = await traduciIn(testo); }
+      try{ fatta = await traduciIn(testo); fattaLingua = lingua; }
       catch(e){ avviso("Traduzione non riuscita, riprova più tardi. (" + (e.message || e) + ")", "err"); b.disabled = false; return; }
       b.disabled = false;
     }
@@ -619,7 +620,7 @@ function aggiungiTraduci(contenitore, testo){
     a.style.cssText = stile;
     a.addEventListener("click", () => {
       speechSynthesis.cancel();
-      spezza(fatta || testo, 180).forEach(parte => {
+      spezza((fatta && fattaLingua === lingua) ? fatta : testo, 180).forEach(parte => {
         const u = new SpeechSynthesisUtterance(parte);
         u.lang = CODICI_VOCE[lingua] || "it-IT";
         speechSynthesis.speak(u);
@@ -923,6 +924,9 @@ function cambiaLingua(l){
   if(l === "altro"){ $("lingua").value = lingua; altreLingue(); return; }
   lingua = l;
   try{ localStorage.setItem("lingua", l); }catch(e){}
+  if(window.speechSynthesis) speechSynthesis.cancel();
+  document.querySelectorAll("[data-trad]").forEach(e => { e.classList.add("nascosto"); e.textContent = ""; });
+  avviso("");
   document.documentElement.lang = l;
   traduci(document.body);
   if(utente) aggiornaMonete();
