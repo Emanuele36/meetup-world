@@ -41,7 +41,7 @@ button:disabled{opacity:.6}
 #videoPrev{width:100%;max-height:360px;border-radius:12px;background:#000;margin-top:10px}
 #nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
 .corpo{white-space:pre-wrap;overflow-wrap:anywhere}
-audio{width:100%;margin-top:6px}
+audio{width:100%;min-width:230px;margin-top:6px}
 #nav button{width:auto;flex:1 1 auto;margin:0;padding:10px 6px;font-size:.9rem;background:transparent;color:var(--testo);border:1.5px solid var(--bordo)}
 #nav button[aria-pressed="true"]{background:var(--rosa);border-color:var(--rosa);color:#2b0a18}
 #monNav{color:var(--oro);font-weight:700;font-size:.9rem;white-space:nowrap}
@@ -61,7 +61,7 @@ audio{width:100%;margin-top:6px}
 .monete{display:flex;justify-content:space-between;align-items:center;
   background:#1b1230;border-radius:12px;padding:12px 14px;margin-top:18px}
 .monete b{color:var(--oro);font-size:1.3rem}
-.nascosto{display:none}
+.nascosto{display:none !important}
 </style>
 </head>
 <body>
@@ -517,6 +517,7 @@ async function caricaMessaggi(){
     const b = el("div", "bolla " + (m.da_id === io ? "mia" : "sua"));
     if(urlSicuro(m.media_url)) b.appendChild(creaMedia(m.media_tipo, m.media_url));
     if(m.testo) b.appendChild(el("p", "", m.testo));
+    if(m.testo && m.da_id !== io) aggiungiTraduci(b, m.testo);
     box.appendChild(b);
   });
   if(inFondo) box.scrollTop = box.scrollHeight;
@@ -524,7 +525,7 @@ async function caricaMessaggi(){
 
 async function invia(){
   if(!conCh) return;
-  const testo = $("testoMsg").value.trim();
+  const testo = $("testoMsg").value.trim() || (vocaleChat ? trascrChat : "");
   const f = vocaleChat || $("fileMsg").files[0];
   if(!testo && !f) return;
   $("bInvia").disabled = true;
@@ -544,6 +545,7 @@ async function invia(){
     $("testoMsg").value = "";
     $("fileMsg").value = "";
     vocaleChat = null;
+    trascrChat = "";
     $("provaChat").classList.add("nascosto");
     await caricaMessaggi();
     $("messaggi").scrollTop = $("messaggi").scrollHeight;
@@ -556,7 +558,58 @@ async function invia(){
   }
 }
 
-let vocaleChat = null, vocaleLettera = null, reg = null;
+let vocaleChat = null, vocaleLettera = null, reg = null, trascrChat = "", trascrLettera = "";
+const CODICI_VOCE = {it: "it-IT", en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE"};
+
+async function traduciIn(testo){
+  const pezzi = [];
+  let cur = "";
+  (testo.match(/[^.!?\n]+[.!?\n]*/g) || [testo]).forEach(f => {
+    if((cur + f).length > 450){ if(cur) pezzi.push(cur); cur = f.slice(0, 450); } else cur += f;
+  });
+  if(cur) pezzi.push(cur);
+  let out = "";
+  for(const p of pezzi){
+    const r = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(p) + "&langpair=Autodetect|" + lingua);
+    const j = await r.json();
+    if(!j.responseData || Number(j.responseStatus) !== 200) throw new Error(j.responseDetails || "errore");
+    const t = j.responseData.translatedText;
+    out += (/DISTINCT LANGUAGES/i.test(t) ? p : t) + " ";
+  }
+  return out.trim();
+}
+
+function aggiungiTraduci(contenitore, testo){
+  const stile = "width:auto;margin:6px 6px 0 0;padding:6px 12px;font-size:.85rem";
+  const b = el("button", "secondario", "Traduci");
+  b.style.cssText = stile;
+  const r = el("p", "nota nascosto");
+  let fatta = "";
+  b.addEventListener("click", async () => {
+    if(!r.classList.contains("nascosto")){ r.classList.add("nascosto"); return; }
+    if(!fatta){
+      b.disabled = true;
+      try{ fatta = await traduciIn(testo); }
+      catch(e){ avviso("Traduzione non riuscita, riprova più tardi.", "err"); b.disabled = false; return; }
+      b.disabled = false;
+    }
+    r.textContent = fatta;
+    r.classList.remove("nascosto");
+  });
+  contenitore.appendChild(b);
+  if(window.speechSynthesis){
+    const a = el("button", "secondario", "Ascolta");
+    a.style.cssText = stile;
+    a.addEventListener("click", () => {
+      const u = new SpeechSynthesisUtterance(fatta || testo);
+      u.lang = CODICI_VOCE[lingua] || "it-IT";
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    });
+    contenitore.appendChild(a);
+  }
+  contenitore.appendChild(r);
+}
 
 function creaMedia(tipo, url){
   const x = el(tipo === "video" ? "video" : tipo === "audio" ? "audio" : "img");
@@ -567,12 +620,30 @@ function creaMedia(tipo, url){
 }
 
 async function vocale(btn, quando){
-  if(reg){ reg.stop(); return; }
+  if(reg){ try{ reg.stop(); }catch(e){ reg = null; } return; }
+  avviso("");
   try{
     const flusso = await navigator.mediaDevices.getUserMedia({audio: true});
     const tipi = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"];
     const mime = tipi.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
     const pezzi = [];
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null, trascr = "", riavvii = 0;
+    const fineRec = new Promise(r => {
+      if(!SR){ r(); return; }
+      rec = new SR();
+      rec.lang = CODICI_VOCE[lingua] || "it-IT";
+      rec.continuous = true;
+      rec.onresult = e => {
+        for(let i = e.resultIndex; i < e.results.length; i++){
+          if(e.results[i].isFinal) trascr += e.results[i][0].transcript + " ";
+        }
+      };
+      rec.onend = () => {
+        if(reg && riavvii++ < 30){ try{ rec.start(); return; }catch(e){} }
+        r();
+      };
+    });
     const etichetta = btn.textContent;
     let sec = 0;
     reg = new MediaRecorder(flusso, mime ? {mimeType: mime} : {});
@@ -589,12 +660,19 @@ async function vocale(btn, quando){
       const tipo = (reg.mimeType || mime || "audio/webm").split(";")[0];
       reg = null;
       btn.textContent = etichetta;
-      quando(new File(pezzi, "vocale." + (tipo.includes("mp4") ? "m4a" : "webm"), {type: tipo}));
+      const file = new File(pezzi, "vocale." + (tipo.includes("mp4") ? "m4a" : "webm"), {type: tipo});
+      if(rec){ try{ rec.stop(); }catch(e){} }
+      Promise.race([fineRec, new Promise(r => setTimeout(r, 1500))]).then(() => {
+        if(rec){ try{ rec.abort(); }catch(e){} }
+        quando(file, trascr.trim());
+      });
     };
     reg.start();
+    if(rec){ try{ rec.start(); }catch(e){} }
   }catch(e){
     reg = null;
-    avviso("Non riesco a usare il microfono: consenti l'accesso e riprova.", "err");
+    const nome = (e && e.name) || "";
+    avviso("Non riesco a registrare" + (nome ? " (" + nome + ")" : "") + ". Controlla che Chrome abbia il permesso del microfono per questo sito e riprova.", "err");
   }
 }
 
@@ -632,11 +710,16 @@ async function apriLettera(l, altro, ric){
   c.appendChild(el("h2", "", l.oggetto || "(senza oggetto)"));
   c.appendChild(el("p", "nota", (ric ? "Da " : "A ") + altro + ", " + new Date(l.creato_il).toLocaleString("it-IT")));
   c.appendChild(el("p", "corpo", l.testo || ""));
+  if(ric && l.testo) aggiungiTraduci(c, l.testo);
   (l.allegati || []).forEach(a => {
     if(!urlSicuro(a.url)) return;
     const x = creaMedia(a.tipo, a.url);
     x.style.cssText = "width:100%;border-radius:12px;margin-top:10px";
     c.appendChild(x);
+    if(a.trascrizione){
+      c.appendChild(el("p", "nota", a.trascrizione));
+      if(ric) aggiungiTraduci(c, a.trascrizione);
+    }
   });
   if(ric){
     const r = el("button", "", "Rispondi");
@@ -684,7 +767,8 @@ async function inviaLettera(){
       const {error:e1} = await sb.storage.from("foto").upload(p, f, {contentType: f.type});
       if(e1) throw e1;
       allegati.push({url: sb.storage.from("foto").getPublicUrl(p).data.publicUrl,
-        tipo: f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "audio" : "foto"});
+        tipo: f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "audio" : "foto",
+        trascrizione: f === vocaleLettera ? trascrLettera : ""});
     }
     const {error} = await sb.rpc("invia_lettera", {destinatario: dest, oggetto_l: $("lOgg").value.trim(),
       testo_l: testo, allegati_l: allegati});
@@ -773,7 +857,10 @@ const RIGHE = [
 ["Email o password non corrette, oppure email non ancora confermata.","Wrong email or password, or email not confirmed yet.","E-mail ou mot de passe incorrect, ou e-mail pas encore confirmé.","Correo o contraseña incorrectos, o correo aún sin confirmar.","E-Mail oder Passwort falsch, oder E-Mail noch nicht bestätigt."],
 ["Scrivi il tuo nome.","Write your name.","Écrivez votre prénom.","Escribe tu nombre.","Schreibe deinen Namen."],
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
-["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."]
+["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
+["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Ascolta","Listen","Écouter","Escuchar","Anhören"],
+["Traduzione non riuscita, riprova più tardi.","Translation failed, try again later.","Traduction impossible, réessayez plus tard.","No se pudo traducir, inténtalo más tarde.","Übersetzung fehlgeschlagen, versuche es später erneut."]
 ];
 const DIZ = {};
 RIGHE.forEach(r => { DIZ[r[0]] = {en: r[1], fr: r[2], es: r[3], de: r[4]}; });
@@ -890,13 +977,15 @@ $("bInviate").addEventListener("click", () => { cassetta = "inviate"; caricaPost
 $("bNuova").addEventListener("click", () => nuovaLettera());
 $("bInviaLettera").addEventListener("click", inviaLettera);
 $("bAnnullaLettera").addEventListener("click", caricaPosta);
-$("bVocaleChat").addEventListener("click", () => vocale($("bVocaleChat"), f => {
+$("bVocaleChat").addEventListener("click", () => vocale($("bVocaleChat"), (f, t) => {
   vocaleChat = f;
+  trascrChat = t;
   $("provaChat").src = URL.createObjectURL(f);
   $("provaChat").classList.remove("nascosto");
 }));
-$("bVocaleLettera").addEventListener("click", () => vocale($("bVocaleLettera"), f => {
+$("bVocaleLettera").addEventListener("click", () => vocale($("bVocaleLettera"), (f, t) => {
   vocaleLettera = f;
+  trascrLettera = t;
   $("provaLettera").src = URL.createObjectURL(f);
   $("provaLettera").classList.remove("nascosto");
 }));
