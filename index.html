@@ -567,20 +567,31 @@ async function invia(){
 let vocaleChat = null, vocaleLettera = null, reg = null, trascrChat = "", trascrLettera = "";
 const CODICI_VOCE = {it: "it-IT", en: "en-US", fr: "fr-FR", es: "es-ES", de: "de-DE"};
 
-async function traduciIn(testo){
+function spezza(testo, max){
   const pezzi = [];
-  let cur = "";
-  (testo.match(/[^.!?\n]+[.!?\n]*/g) || [testo]).forEach(f => {
-    if((cur + f).length > 450){ if(cur) pezzi.push(cur); cur = f.slice(0, 450); } else cur += f;
-  });
-  if(cur) pezzi.push(cur);
+  let resto = String(testo).trim();
+  while(resto.length > max){
+    let taglio = Math.max(resto.lastIndexOf(". ", max), resto.lastIndexOf("? ", max),
+      resto.lastIndexOf("! ", max), resto.lastIndexOf(", ", max), resto.lastIndexOf(" ", max));
+    if(taglio < max / 3) taglio = max;
+    pezzi.push(resto.slice(0, taglio + 1).trim());
+    resto = resto.slice(taglio + 1).trim();
+  }
+  if(resto) pezzi.push(resto);
+  return pezzi;
+}
+
+async function traduciIn(testo){
+  const pezzi = spezza(testo, 450);
   let out = "";
   for(const p of pezzi){
     const r = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(p) + "&langpair=Autodetect|" + lingua);
     const j = await r.json();
-    if(!j.responseData || Number(j.responseStatus) !== 200) throw new Error(j.responseDetails || "errore");
-    const t = j.responseData.translatedText;
-    out += (/DISTINCT LANGUAGES/i.test(t) ? p : t) + " ";
+    const det = String(j.responseDetails || "");
+    const t = String((j.responseData && j.responseData.translatedText) || "");
+    if(/DISTINCT LANGUAGES/i.test(det + t)){ out += p + " "; continue; }
+    if(Number(j.responseStatus) !== 200) throw new Error(det || ("codice " + j.responseStatus));
+    out += t + " ";
   }
   return out.trim();
 }
@@ -596,10 +607,10 @@ function aggiungiTraduci(contenitore, testo){
     if(!fatta){
       b.disabled = true;
       try{ fatta = await traduciIn(testo); }
-      catch(e){ avviso("Traduzione non riuscita, riprova più tardi.", "err"); b.disabled = false; return; }
+      catch(e){ avviso("Traduzione non riuscita, riprova più tardi. (" + (e.message || e) + ")", "err"); b.disabled = false; return; }
       b.disabled = false;
     }
-    r.textContent = fatta;
+    r.textContent = fatta.trim().toLowerCase() === testo.trim().toLowerCase() ? fatta + " " + tr("(uguale all'originale)") : fatta;
     r.classList.remove("nascosto");
   });
   contenitore.appendChild(b);
@@ -607,10 +618,12 @@ function aggiungiTraduci(contenitore, testo){
     const a = el("button", "secondario", "Ascolta");
     a.style.cssText = stile;
     a.addEventListener("click", () => {
-      const u = new SpeechSynthesisUtterance(fatta || testo);
-      u.lang = CODICI_VOCE[lingua] || "it-IT";
       speechSynthesis.cancel();
-      speechSynthesis.speak(u);
+      spezza(fatta || testo, 180).forEach(parte => {
+        const u = new SpeechSynthesisUtterance(parte);
+        u.lang = CODICI_VOCE[lingua] || "it-IT";
+        speechSynthesis.speak(u);
+      });
     });
     contenitore.appendChild(a);
   }
@@ -870,6 +883,7 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["(uguale all'originale)","(same as the original)","(identique à l'original)","(igual al original)","(wie das Original)"],
 ["Scrivi anche il testo del vocale (serve per tradurlo)","Also write the text of the voice message (needed to translate it)","Écrire aussi le texte du vocal (nécessaire pour le traduire)","Escribir también el texto del audio (necesario para traducirlo)","Auch den Text der Sprachnachricht schreiben (zum Übersetzen nötig)"],
 ["Ascolta","Listen","Écouter","Escuchar","Anhören"],
 ["Traduzione non riuscita, riprova più tardi.","Translation failed, try again later.","Traduction impossible, réessayez plus tard.","No se pudo traducir, inténtalo más tarde.","Übersetzung fehlgeschlagen, versuche es später erneut."]
