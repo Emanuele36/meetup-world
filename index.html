@@ -401,7 +401,7 @@ async function salva(){
 }
 
 const SEZIONI = ["scopri", "chat", "posta", "profilo", "borsellino"];
-let conCh = null, timer = null;
+let conCh = null, timer = null, firmaChat = "";
 
 function el(tag, cls, testo){
   const e = document.createElement(tag);
@@ -499,6 +499,7 @@ async function apriChat(c){
   $("listaChat").classList.add("nascosto");
   $("filoChat").classList.remove("nascosto");
   $("nomeChat").textContent = c.nome;
+  firmaChat = "";
   await caricaMessaggi();
   $("messaggi").scrollTop = $("messaggi").scrollHeight;
   clearInterval(timer);
@@ -512,6 +513,9 @@ async function caricaMessaggi(){
     .or("and(da_id.eq." + io + ",a_id.eq." + lui + "),and(da_id.eq." + lui + ",a_id.eq." + io + ")")
     .order("creato_il", {ascending:true}).limit(200);
   if(error) return avviso("Non riesco a caricare i messaggi: " + error.message, "err");
+  const firma = lui + ":" + data.length + ":" + (data.length ? data[data.length - 1].id : 0);
+  if(firma === firmaChat) return;
+  firmaChat = firma;
   const box = $("messaggi");
   const inFondo = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.textContent = "";
@@ -618,14 +622,8 @@ function creaMedia(tipo, url){
   if(tipo === "video" || tipo === "audio"){ x.controls = true; x.preload = "metadata"; }
   if(tipo === "video") x.playsInline = true;
   if(tipo === "audio"){
-    x.preload = "auto";
-    x.addEventListener("loadedmetadata", () => {
-      x.currentTime = 1e101;
-      x.addEventListener("timeupdate", function f(){
-        x.removeEventListener("timeupdate", f);
-        x.currentTime = 0;
-      });
-    }, {once: true});
+    fetch(url).then(r => r.blob()).then(b => { x.src = URL.createObjectURL(b); }).catch(() => { x.src = url; });
+    return x;
   }
   x.src = url;
   return x;
