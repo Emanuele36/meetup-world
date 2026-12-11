@@ -164,6 +164,8 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <input id="etaDa" type="number" inputmode="numeric" min="18" max="120" placeholder="Età da">
       <input id="etaA" type="number" inputmode="numeric" min="18" max="120" placeholder="Età a">
     </div>
+    <label class="nota" style="display:flex;gap:8px;align-items:center;margin:12px 0 0"><input type="checkbox" id="soloSeguiti" style="width:auto;margin:0"> <span>Solo i profili che seguo</span></label>
+    <p id="cuoriRicevuti" class="nota" style="margin:10px 0 0"></p>
     <button id="bCerca" class="secondario">Cerca</button>
     <div id="elencoProfili"></div>
   </section>
@@ -430,9 +432,43 @@ async function aggiornaMonete(){
   $("monNav").textContent = data.pro ? "Pro" : (data.monete ?? 10) + " " + tr("monete");
 }
 
+async function aggiornaCuori(){
+  const {count} = await sb.from("reazioni").select("*", {count: "exact", head: true})
+    .eq("target", utente.id).eq("tipo", "cuore");
+  $("cuoriRicevuti").textContent = count ? tr("Cuori ricevuti:") + " " + count : "";
+}
+
+function bottoniReazioni(p, cuori, stelle){
+  const riga = el("div", "chips");
+  riga.style.margin = "10px 0";
+  [["cuore", "♥", "Mi piace"], ["stella", "★", "Segui"]].forEach(([tipo, simbolo, nome]) => {
+    const set = tipo === "cuore" ? cuori : stelle;
+    const b = el("button", "chip");
+    b.append(simbolo + " ", el("span", "", nome));
+    b.setAttribute("aria-pressed", set.has(p.id));
+    b.addEventListener("click", async () => {
+      const attivo = set.has(p.id);
+      b.disabled = true;
+      const {error} = attivo
+        ? await sb.from("reazioni").delete().eq("utente", utente.id).eq("target", p.id).eq("tipo", tipo)
+        : await sb.from("reazioni").insert({utente: utente.id, target: p.id, tipo});
+      b.disabled = false;
+      if(error) return avviso("Non riesco a salvare: " + error.message, "err");
+      if(attivo) set.delete(p.id); else set.add(p.id);
+      b.setAttribute("aria-pressed", set.has(p.id));
+    });
+    riga.appendChild(b);
+  });
+  return riga;
+}
+
 async function caricaScopri(){
   const box = $("elencoProfili");
   box.textContent = "Carico i profili...";
+  const {data:mie} = await sb.from("reazioni").select("target,tipo").eq("utente", utente.id);
+  const cuori = new Set((mie || []).filter(r => r.tipo === "cuore").map(r => r.target));
+  const stelle = new Set((mie || []).filter(r => r.tipo === "stella").map(r => r.target));
+  aggiornaCuori();
   let q = sb.from("profiles").select("*").neq("id", utente.id).not("display_name", "is", null).limit(50);
   const n = $("filtroNome").value.trim();
   if(n) q = q.ilike("display_name", n + "%");
@@ -441,16 +477,21 @@ async function caricaScopri(){
   const da = parseInt($("etaDa").value, 10), a = parseInt($("etaA").value, 10);
   if(da) q = q.gte("eta", da);
   if(a) q = q.lte("eta", a);
+  if($("soloSeguiti").checked){
+    if(!stelle.size){ box.textContent = tr("Non segui ancora nessun profilo."); return; }
+    q = q.in("id", [...stelle]);
+  }
   const {data, error} = await q;
   if(error) return avviso("Non riesco a caricare i profili: " + error.message, "err");
   box.textContent = "";
   if(!data.length){ box.textContent = "Nessun profilo trovato. Per provare, crea un secondo account."; return; }
-  data.forEach(p => box.appendChild(schedaProfilo(p)));
+  data.forEach(p => box.appendChild(schedaProfilo(p, cuori, stelle)));
 }
 
-function schedaProfilo(p){
+function schedaProfilo(p, cuori, stelle){
   const s = el("article", "scheda");
   if(urlSicuro(p.foto_url)){ const i = el("img"); i.alt = ""; i.src = p.foto_url; s.appendChild(i); }
+  s.appendChild(bottoniReazioni(p, cuori, stelle));
   s.appendChild(el("h3", "", p.display_name + (p.eta ? ", " + p.eta : "")));
   const dove = [p.citta, p.paese].filter(Boolean).join(", ");
   if(dove) s.appendChild(el("p", "nota", dove));
@@ -884,6 +925,11 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Mi piace","Like","J'aime","Me gusta","Gefällt mir"],
+["Segui","Follow","Suivre","Seguir","Folgen"],
+["Solo i profili che seguo","Only profiles I follow","Seulement les profils que je suis","Solo perfiles que sigo","Nur Profile, denen ich folge"],
+["Cuori ricevuti:","Hearts received:","Cœurs reçus :","Corazones recibidos:","Herzen erhalten:"],
+["Non segui ancora nessun profilo.","You are not following anyone yet.","Vous ne suivez encore personne.","Aún no sigues a nadie.","Du folgst noch niemandem."],
 ["(uguale all'originale)","(same as the original)","(identique à l'original)","(igual al original)","(wie das Original)"],
 ["Scrivi anche il testo del vocale (serve per tradurlo)","Also write the text of the voice message (needed to translate it)","Écrire aussi le texte du vocal (nécessaire pour le traduire)","Escribir también el texto del audio (necesario para traducirlo)","Auch den Text der Sprachnachricht schreiben (zum Übersetzen nötig)"],
 ["Ascolta","Listen","Écouter","Escuchar","Anhören"],
@@ -999,6 +1045,7 @@ document.querySelectorAll("#nav button").forEach(b => b.addEventListener("click"
   vai(b.dataset.vai);
 }));
 $("bCerca").addEventListener("click", caricaScopri);
+$("soloSeguiti").addEventListener("change", caricaScopri);
 $("bIndietro").addEventListener("click", elencoChat);
 $("bInvia").addEventListener("click", invia);
 $("bGuarda").addEventListener("click", guardaVideo);
