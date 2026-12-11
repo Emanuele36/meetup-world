@@ -178,6 +178,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <textarea id="testoMsg" rows="2" placeholder="Scrivi un messaggio (costa 1 moneta)"></textarea>
       <input id="fileMsg" type="file" accept="image/*,video/*" style="margin-top:8px">
       <button id="bVocaleChat" class="secondario">Registra un vocale</button>
+      <label class="nota" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" class="chkTr" style="width:auto;margin:0"> <span>Scrivi anche il testo del vocale (serve per tradurlo)</span></label>
       <audio id="provaChat" class="nascosto" controls></audio>
       <button id="bInvia">Invia</button>
     </div>
@@ -202,6 +203,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <label for="lFile">Foto e video (massimo 5, 45 MB ciascuno)</label>
       <input id="lFile" type="file" accept="image/*,video/*" multiple>
       <button id="bVocaleLettera" class="secondario">Registra un vocale</button>
+      <label class="nota" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" class="chkTr" style="width:auto;margin:0"> <span>Scrivi anche il testo del vocale (serve per tradurlo)</span></label>
       <audio id="provaLettera" class="nascosto" controls></audio>
       <button id="bInviaLettera">Invia lettera (2 monete)</button>
       <button id="bAnnullaLettera" class="secondario">Annulla</button>
@@ -615,19 +617,30 @@ function creaMedia(tipo, url){
   const x = el(tipo === "video" ? "video" : tipo === "audio" ? "audio" : "img");
   if(tipo === "video" || tipo === "audio"){ x.controls = true; x.preload = "metadata"; }
   if(tipo === "video") x.playsInline = true;
+  if(tipo === "audio"){
+    x.preload = "auto";
+    x.addEventListener("loadedmetadata", () => {
+      x.currentTime = 1e101;
+      x.addEventListener("timeupdate", function f(){
+        x.removeEventListener("timeupdate", f);
+        x.currentTime = 0;
+      });
+    }, {once: true});
+  }
   x.src = url;
   return x;
 }
 
 async function vocale(btn, quando){
-  if(reg){ try{ reg.stop(); }catch(e){ reg = null; } return; }
+  if(reg){ try{ reg.requestData(); reg.stop(); }catch(e){ reg = null; } return; }
   avviso("");
   try{
     const flusso = await navigator.mediaDevices.getUserMedia({audio: true});
     const tipi = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"];
     const mime = tipi.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
     const pezzi = [];
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const chk = btn.parentNode.querySelector(".chkTr");
+    const SR = chk && chk.checked ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
     let rec = null, trascr = "", riavvii = 0;
     const fineRec = new Promise(r => {
       if(!SR){ r(); return; }
@@ -859,6 +872,7 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Scrivi anche il testo del vocale (serve per tradurlo)","Also write the text of the voice message (needed to translate it)","Écrire aussi le texte du vocal (nécessaire pour le traduire)","Escribir también el texto del audio (necesario para traducirlo)","Auch den Text der Sprachnachricht schreiben (zum Übersetzen nötig)"],
 ["Ascolta","Listen","Écouter","Escuchar","Anhören"],
 ["Traduzione non riuscita, riprova più tardi.","Translation failed, try again later.","Traduction impossible, réessayez plus tard.","No se pudo traducir, inténtalo más tarde.","Übersetzung fehlgeschlagen, versuche es später erneut."]
 ];
