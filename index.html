@@ -46,6 +46,9 @@ button:disabled{opacity:.6}
 .griglia .voce{position:relative}
 .scheda .griglia img,.scheda .griglia video,.griglia img,.griglia video{width:100%;max-height:none;aspect-ratio:1;object-fit:cover;border-radius:8px;margin:0}
 .griglia .voce button{position:absolute;top:4px;right:4px;width:auto;margin:0;padding:2px 8px;font-size:.75rem}
+.griglia .voce .chips{gap:4px;margin:4px 0 0}
+.griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
+.commento .chips{margin-top:6px}
 .griglia .voce .com{top:4px;left:4px;right:auto;background:rgba(27,18,48,.85);color:var(--testo);border:1px solid var(--bordo)}
 #visore{position:fixed;inset:0;background:rgba(10,5,20,.96);overflow-y:auto;z-index:50;padding:16px}
 .visoreDentro{max-width:440px;margin:0 auto}
@@ -270,6 +273,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <div class="visoreDentro">
       <button id="chiudiVisore" class="secondario" style="margin-top:0">Chiudi</button>
       <div id="visoreMedia"></div>
+      <div id="visoreReazioni"></div>
       <p id="erroreVisore" class="nota" style="color:var(--errore)"></p>
       <div id="visoreCommenti"></div>
       <textarea id="nuovoCommento" rows="2" maxlength="500" placeholder="Scrivi un commento" style="margin-top:12px"></textarea>
@@ -474,12 +478,61 @@ async function aggiornaMonete(){
 let contiAlbum = {pro: false, foto: 0, video: 0}, voceAperta = null;
 const MSG_LIMITE = "Hai raggiunto il limite gratuito (50 foto, 10 video). Passa a Pro per averne senza limiti.";
 
-function creaVoceAlbum(v){
+async function caricaReazioni(oggetto, ids){
+  const out = {conta: {}, mie: new Set()};
+  if(!ids.length) return out;
+  const {data} = await sb.from("reazioni_elementi").select("oggetto_id,tipo,utente")
+    .eq("oggetto", oggetto).in("oggetto_id", ids);
+  (data || []).forEach(r => {
+    if(r.tipo === "cuore") out.conta[r.oggetto_id] = (out.conta[r.oggetto_id] || 0) + 1;
+    if(r.utente === utente.id) out.mie.add(r.tipo + ":" + r.oggetto_id);
+  });
+  return out;
+}
+
+function segnalaErrore(t){
+  if(voceAperta) $("erroreVisore").textContent = t; else avviso(t, "err");
+}
+
+function bottoniElemento(oggetto, id, reaz){
+  const riga = el("div", "chips");
+  [["cuore", "♥"], ["stella", "★"]].forEach(([tipo, simbolo]) => {
+    const chiave = tipo + ":" + id;
+    const testoNum = () => (tipo === "cuore" && reaz.conta[id]) ? " " + reaz.conta[id] : "";
+    const b = el("button", "chip");
+    const num = el("span", "", testoNum());
+    b.append(simbolo, num);
+    b.setAttribute("aria-pressed", reaz.mie.has(chiave));
+    b.addEventListener("click", async () => {
+      const attivo = reaz.mie.has(chiave);
+      b.disabled = true;
+      const {error} = attivo
+        ? await sb.from("reazioni_elementi").delete().eq("utente", utente.id).eq("oggetto", oggetto).eq("oggetto_id", id).eq("tipo", tipo)
+        : await sb.from("reazioni_elementi").insert({utente: utente.id, oggetto, oggetto_id: id, tipo});
+      b.disabled = false;
+      if(error) return segnalaErrore("Non riesco a salvare: " + error.message);
+      if(attivo){
+        reaz.mie.delete(chiave);
+        if(tipo === "cuore") reaz.conta[id] = Math.max(0, (reaz.conta[id] || 1) - 1);
+      }else{
+        reaz.mie.add(chiave);
+        if(tipo === "cuore") reaz.conta[id] = (reaz.conta[id] || 0) + 1;
+      }
+      b.setAttribute("aria-pressed", reaz.mie.has(chiave));
+      num.textContent = testoNum();
+    });
+    riga.appendChild(b);
+  });
+  return riga;
+}
+
+function creaVoceAlbum(v, reaz){
   const d = el("div", "voce");
   d.appendChild(creaMedia(v.tipo, v.url));
   const c = el("button", "com", "Commenti");
   c.addEventListener("click", () => apriVisore(v));
   d.appendChild(c);
+  if(reaz) d.appendChild(bottoniElemento("album", v.id, reaz));
   return d;
 }
 
@@ -491,12 +544,16 @@ async function apriVisore(v){
   const m = $("visoreMedia");
   m.textContent = "";
   m.appendChild(creaMedia(v.tipo, v.url));
+  const rz = $("visoreReazioni");
+  rz.textContent = "";
+  caricaReazioni("album", [v.id]).then(reaz => { if(voceAperta === v) rz.appendChild(bottoniElemento("album", v.id, reaz)); });
   await caricaCommenti();
 }
 
 function chiudiVisore(){
   $("visore").classList.add("nascosto");
   $("visoreMedia").textContent = "";
+  $("visoreReazioni").textContent = "";
   voceAperta = null;
 }
 
@@ -512,12 +569,14 @@ async function caricaCommenti(){
     const {data:pr} = await sb.from("profiles").select("id,display_name").in("id", ids);
     (pr || []).forEach(x => { nomi[x.id] = x.display_name; });
   }
+  const reazC = await caricaReazioni("commento", data.map(c => c.id));
   box.textContent = "";
   if(!data.length){ box.textContent = tr("Ancora nessun commento."); return; }
   data.forEach(c => {
     const d = el("div", "commento");
     d.appendChild(el("b", "", nomi[c.autore] || "Utente"));
     d.appendChild(el("span", "corpo", c.testo));
+    d.appendChild(bottoniElemento("commento", c.id, reazC));
     if(c.autore === utente.id || voceAperta.utente === utente.id){
       const x = el("button", "secondario", "Elimina");
       x.style.cssText = "display:block;width:auto;margin:6px 0 0;padding:4px 10px;font-size:.8rem";
@@ -566,10 +625,11 @@ async function caricaMioAlbum(){
   contiAlbum = {pro: !!(pr && pr.pro), foto: data.filter(v => v.tipo === "foto").length, video: data.filter(v => v.tipo === "video").length};
   $("contaAlbum").textContent = contiAlbum.pro ? tr("Album illimitato con Pro")
     : tr("Foto") + " " + contiAlbum.foto + "/50, " + tr("Video") + " " + contiAlbum.video + "/10";
+  const reaz = await caricaReazioni("album", data.map(v => v.id));
   box.textContent = "";
   data.forEach(v => {
     if(!urlSicuro(v.url)) return;
-    const d = creaVoceAlbum(v);
+    const d = creaVoceAlbum(v, reaz);
     const x = el("button", "secondario", "Elimina");
     let pronto = false;
     x.addEventListener("click", async () => {
@@ -707,9 +767,10 @@ function schedaProfilo(p, cuori, stelle){
     const {data, error} = await sb.from("album").select("id,utente,url,tipo").eq("utente", p.id).order("creato_il", {ascending: false});
     if(error){ caricato = false; return avviso("Non riesco a caricare l'album: " + error.message, "err"); }
     if(!data.length) gA.textContent = tr("Album vuoto.");
+    const reaz = await caricaReazioni("album", data.map(v => v.id));
     data.forEach(v => {
       if(!urlSicuro(v.url)) return;
-      gA.appendChild(creaVoceAlbum(v));
+      gA.appendChild(creaVoceAlbum(v, reaz));
     });
   });
   s.append(bA, gA);
