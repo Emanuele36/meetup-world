@@ -105,6 +105,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <button data-vai="scopri">Scopri</button>
     <button data-vai="chat">Chat</button>
     <button data-vai="posta">Posta</button>
+    <button data-vai="preferiti">Preferiti</button>
     <button data-vai="profilo">Profilo</button>
     <button data-vai="borsellino" id="monNav"></button>
   </nav>
@@ -231,6 +232,15 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="bAnnullaLettera" class="secondario">Annulla</button>
     </div>
     <div id="pLeggi" class="carta nascosto"></div>
+  </section>
+
+  <section id="preferiti" class="nascosto">
+    <h2 style="margin-top:0">Profili</h2>
+    <div id="prefProfili"></div>
+    <h2>Foto e video</h2>
+    <div id="prefAlbum" class="griglia"></div>
+    <h2>Commenti</h2>
+    <div id="prefCommenti"></div>
   </section>
 
   <section id="borsellino" class="nascosto">
@@ -444,7 +454,7 @@ async function salva(){
   }
 }
 
-const SEZIONI = ["scopri", "chat", "posta", "profilo", "borsellino"];
+const SEZIONI = ["scopri", "chat", "posta", "preferiti", "profilo", "borsellino"];
 let conCh = null, timer = null, firmaChat = "";
 
 function el(tag, cls, testo){
@@ -465,6 +475,7 @@ function vai(s){
   if(s === "chat") conCh ? apriChat(conCh) : elencoChat();
   if(s === "borsellino") caricaBorsellino();
   if(s === "profilo") caricaMioAlbum();
+  if(s === "preferiti") caricaPreferiti();
   if(s === "posta"){ cassetta = "ricevute"; caricaPosta(); }
 }
 
@@ -679,6 +690,64 @@ async function aggiungiAlbum(){
     avviso(/row-level security/i.test(t) ? MSG_LIMITE : "Non è stato possibile caricare: " + t, "err");
   }finally{
     $("bAlbum").disabled = false;
+  }
+}
+
+async function caricaPreferiti(){
+  const vuoto = () => tr("Nessun preferito in questa sezione.");
+  const pp = $("prefProfili"), pa = $("prefAlbum"), pc = $("prefCommenti");
+  [pp, pa, pc].forEach(x => { x.textContent = ""; });
+  const [r1, r2] = await Promise.all([
+    sb.from("reazioni").select("target").eq("utente", utente.id).eq("tipo", "stella"),
+    sb.from("reazioni_elementi").select("oggetto,oggetto_id").eq("utente", utente.id).eq("tipo", "stella")
+  ]);
+  if(r1.error || r2.error) return avviso("Non riesco a caricare i preferiti: " + (r1.error || r2.error).message, "err");
+  const idProfili = r1.data.map(r => r.target);
+  const idAlbum = r2.data.filter(r => r.oggetto === "album").map(r => r.oggetto_id);
+  const idCommenti = r2.data.filter(r => r.oggetto === "commento").map(r => r.oggetto_id);
+
+  if(!idProfili.length) pp.textContent = vuoto();
+  else{
+    const {data:mie} = await sb.from("reazioni").select("target,tipo").eq("utente", utente.id);
+    const cuori = new Set((mie || []).filter(r => r.tipo === "cuore").map(r => r.target));
+    const stelle = new Set((mie || []).filter(r => r.tipo === "stella").map(r => r.target));
+    const {data} = await sb.from("profiles").select("*").in("id", idProfili);
+    (data || []).forEach(p => pp.appendChild(schedaProfilo(p, cuori, stelle)));
+  }
+
+  if(!idAlbum.length) pa.textContent = vuoto();
+  else{
+    const {data} = await sb.from("album").select("id,utente,url,tipo").in("id", idAlbum).order("creato_il", {ascending: false});
+    const reaz = await caricaReazioni("album", idAlbum);
+    (data || []).forEach(v => { if(urlSicuro(v.url)) pa.appendChild(creaVoceAlbum(v, reaz)); });
+    if(!pa.children.length) pa.textContent = vuoto();
+  }
+
+  if(!idCommenti.length) pc.textContent = vuoto();
+  else{
+    const {data} = await sb.from("commenti_album").select("*").in("id", idCommenti).order("creato_il", {ascending: false});
+    const autori = [...new Set((data || []).map(c => c.autore))];
+    const nomi = {};
+    if(autori.length){
+      const {data:pr} = await sb.from("profiles").select("id,display_name").in("id", autori);
+      (pr || []).forEach(x => { nomi[x.id] = x.display_name; });
+    }
+    const reaz = await caricaReazioni("commento", idCommenti);
+    (data || []).forEach(c => {
+      const d = el("div", "commento");
+      d.appendChild(el("b", "", nomi[c.autore] || "Utente"));
+      d.appendChild(el("span", "corpo", c.testo));
+      d.appendChild(bottoniElemento("commento", c.id, reaz));
+      const a = el("button", "secondario", "Apri");
+      a.style.cssText = "display:block;width:auto;margin:6px 0 0;padding:4px 10px;font-size:.8rem";
+      a.addEventListener("click", async () => {
+        const {data:v} = await sb.from("album").select("id,utente,url,tipo").eq("id", c.album_id).maybeSingle();
+        if(v) apriVisore(v); else avviso("La foto non esiste più.", "err");
+      });
+      d.appendChild(a);
+      pc.appendChild(d);
+    });
+    if(!pc.children.length) pc.textContent = vuoto();
   }
 }
 
@@ -1194,6 +1263,11 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Preferiti","Favorites","Favoris","Favoritos","Favoriten"],
+["Profili","Profiles","Profils","Perfiles","Profile"],
+["Foto e video","Photos and videos","Photos et vidéos","Fotos y vídeos","Fotos und Videos"],
+["Nessun preferito in questa sezione.","Nothing here yet.","Rien ici pour l'instant.","Aquí no hay nada todavía.","Hier ist noch nichts."],
+["Apri","Open","Ouvrir","Abrir","Öffnen"],
 ["Il mio album","My album","Mon album","Mi álbum","Mein Album"],
 ["Aggiungi foto e video: si salvano subito.","Add photos and videos: they are saved right away.","Ajoutez des photos et des vidéos : elles sont enregistrées tout de suite.","Añade fotos y vídeos: se guardan al instante.","Füge Fotos und Videos hinzu: sie werden sofort gespeichert."],
 ["Hai raggiunto il limite gratuito (50 foto, 10 video). Passa a Pro per averne senza limiti.","You have reached the free limit (50 photos, 10 videos). Go Pro for unlimited.","Vous avez atteint la limite gratuite (50 photos, 10 vidéos). Passez à Pro pour un album illimité.","Has alcanzado el límite gratuito (50 fotos, 10 vídeos). Pasa a Pro para no tener límites.","Du hast das kostenlose Limit erreicht (50 Fotos, 10 Videos). Mit Pro gibt es keine Grenzen."],
