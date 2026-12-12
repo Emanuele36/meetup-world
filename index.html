@@ -238,7 +238,8 @@ audio{width:100%;min-width:230px;margin-top:6px}
     </div>
     <div class="carta" style="margin-top:14px">
       <h2 style="margin-top:0">Guadagna monete</h2>
-      <p class="nota">Guarda un video di 15 secondi e ricevi 3 monete. Massimo 10 video ogni 24 ore.</p>
+      <p class="nota">Guarda un video pubblicitario e ricevi monete. Massimo 10 video ogni 24 ore.</p>
+      <p id="linkAnnuncio" class="nota"></p>
       <p id="conto" class="nascosto" style="font-weight:700;color:var(--oro)"></p>
       <button id="bGuarda">Guarda un video</button>
     </div>
@@ -256,6 +257,14 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="bProAnno" class="secondario">Annuale: 79,99 € / anno</button>
     </div>
   </section>
+
+  <div id="annuncio" class="nascosto" style="position:fixed;inset:0;background:rgba(10,5,20,.97);z-index:60;padding:16px;overflow-y:auto">
+    <div class="visoreDentro">
+      <h2 id="annuncioTitolo" style="margin-top:0"></h2>
+      <video id="annuncioVideo" playsinline style="width:100%;max-height:70vh;border-radius:12px;background:#000"></video>
+      <p id="annuncioStato" class="nota"></p>
+    </div>
+  </div>
 
   <div id="visore" class="nascosto">
     <div class="visoreDentro">
@@ -1106,7 +1115,9 @@ const RIGHE = [
 ["Monete","Coins","Pièces","Monedas","Münzen"],
 ["Ogni messaggio costa 1 moneta.","Each message costs 1 coin.","Chaque message coûte 1 pièce.","Cada mensaje cuesta 1 moneda.","Jede Nachricht kostet 1 Münze."],
 ["Guadagna monete","Earn coins","Gagnez des pièces","Gana monedas","Münzen verdienen"],
-["Guarda un video di 15 secondi e ricevi 3 monete. Massimo 10 video ogni 24 ore.","Watch a 15-second video and get 3 coins. Up to 10 videos every 24 hours.","Regardez une vidéo de 15 secondes et recevez 3 pièces. 10 vidéos maximum par 24 heures.","Mira un vídeo de 15 segundos y recibe 3 monedas. Máximo 10 vídeos cada 24 horas.","Sieh dir ein 15-Sekunden-Video an und erhalte 3 Münzen. Maximal 10 Videos alle 24 Stunden."],
+["Guarda un video pubblicitario e ricevi monete. Massimo 10 video ogni 24 ore.","Watch an ad video and earn coins. Up to 10 videos every 24 hours.","Regardez une vidéo publicitaire et gagnez des pièces. 10 vidéos maximum par 24 heures.","Mira un vídeo publicitario y gana monedas. Máximo 10 vídeos cada 24 horas.","Sieh dir ein Werbevideo an und verdiene Münzen. Maximal 10 Videos alle 24 Stunden."],
+["Guarda il video fino alla fine per ricevere le monete.","Watch the video to the end to get your coins.","Regardez la vidéo jusqu'au bout pour recevoir vos pièces.","Mira el vídeo hasta el final para recibir las monedas.","Sieh dir das Video bis zum Ende an, um die Münzen zu erhalten."],
+["Visita il sito dell'inserzionista","Visit the advertiser's website","Visiter le site de l'annonceur","Visitar el sitio del anunciante","Website des Werbetreibenden besuchen"],
 ["Guarda un video","Watch a video","Regarder une vidéo","Ver un vídeo","Video ansehen"],
 ["Passa a Pro","Go Pro","Passer à Pro","Pasar a Pro","Pro werden"],
 ["Messaggi illimitati, senza monete","Unlimited messages, no coins","Messages illimités, sans pièces","Mensajes ilimitados, sin monedas","Unbegrenzte Nachrichten, ohne Münzen"],
@@ -1216,28 +1227,53 @@ async function caricaBorsellino(){
   $("vantaggi").classList.toggle("nascosto", !!data.pro);
 }
 
+function mostraAnnuncio(a){
+  return new Promise((ok, no) => {
+    if(!urlSicuro(a.url)){ no(new Error("Video non valido")); return; }
+    $("annuncio").classList.remove("nascosto");
+    $("annuncioTitolo").textContent = a.titolo || "";
+    $("annuncioStato").textContent = tr("Guarda il video fino alla fine per ricevere le monete.");
+    const v = $("annuncioVideo");
+    v.controls = false;
+    v.src = a.url;
+    const chiudi = () => {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+      $("annuncio").classList.add("nascosto");
+    };
+    v.onended = () => { chiudi(); ok(); };
+    v.onerror = () => { chiudi(); no(new Error("Video non disponibile")); };
+    v.play().catch(() => { v.controls = true; });
+  });
+}
+
 async function guardaVideo(){
   $("bGuarda").disabled = true;
+  $("linkAnnuncio").textContent = "";
   avviso("");
   try{
-    const {data:rid, error} = await sb.rpc("inizia_video");
+    const {data:a, error} = await sb.rpc("prossimo_annuncio");
     if(error) throw error;
-    const conto = $("conto");
-    conto.classList.remove("nascosto");
-    for(let s = SECONDI_VIDEO; s > 0; s--){
-      conto.textContent = "Qui comparirà la pubblicità. Ancora " + s + " secondi...";
-      await new Promise(r => setTimeout(r, 1000));
-    }
-    conto.classList.add("nascosto");
-    const {error:e2} = await sb.rpc("riscuoti_video", {rid});
+    await mostraAnnuncio(a);
+    const {error:e2} = await sb.rpc("riscuoti_video", {rid: a.rid});
     if(e2) throw e2;
-    avviso("Hai ricevuto 3 monete.", "ok");
+    avviso("Hai ricevuto " + a.monete + " monete.", "ok");
+    if(/^https?:\/\//i.test(a.link || "")){
+      const l = el("a", "", "Visita il sito dell'inserzionista");
+      l.href = a.link;
+      l.target = "_blank";
+      l.rel = "noopener noreferrer";
+      l.style.color = "var(--oro)";
+      $("linkAnnuncio").appendChild(l);
+    }
     await aggiornaMonete();
     await caricaBorsellino();
   }catch(e){
-    $("conto").classList.add("nascosto");
     const t = String(e.message || e);
-    avviso(t.includes("Limite") ? "Hai già guardato 10 video: riprova tra qualche ora." : "Non riesco a darti le monete: " + t, "err");
+    avviso(t.includes("Limite") ? "Hai già guardato 10 video: riprova tra qualche ora."
+      : t.includes("Nessun annuncio") ? "Per ora non ci sono video: riprova più tardi."
+      : "Non riesco a darti le monete: " + t, "err");
   }finally{
     $("bGuarda").disabled = false;
   }
