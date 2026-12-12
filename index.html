@@ -49,6 +49,10 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+#statAdmin{overflow-x:auto}
+#statAdmin table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:8px}
+#statAdmin th,#statAdmin td{padding:5px 4px;text-align:right;border-bottom:1px solid var(--bordo)}
+#statAdmin th:first-child,#statAdmin td:first-child{text-align:left}
 .griglia .voce .com{top:4px;left:4px;right:auto;background:rgba(27,18,48,.85);color:var(--testo);border:1px solid var(--bordo)}
 #visore{position:fixed;inset:0;background:rgba(10,5,20,.96);overflow-y:auto;z-index:50;padding:16px}
 .visoreDentro{max-width:440px;margin:0 auto}
@@ -253,6 +257,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <h2 style="margin-top:0">Guadagna monete</h2>
       <p class="nota">Guarda un video pubblicitario e ricevi monete. Massimo 10 video ogni 24 ore.</p>
       <p id="linkAnnuncio" class="nota"></p>
+      <p id="statVideo" class="nota" style="margin-top:0"></p>
       <p id="conto" class="nascosto" style="font-weight:700;color:var(--oro)"></p>
       <button id="bGuarda">Guarda un video</button>
     </div>
@@ -269,6 +274,10 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="bPro">Mensile: 9,99 € / mese</button>
       <button id="bProAnno" class="secondario">Annuale: 79,99 € / anno</button>
     </div>
+    <div id="cardAdmin" class="carta nascosto" style="margin-top:14px">
+      <h2 style="margin-top:0">Statistiche (solo amministratore)</h2>
+      <div id="statAdmin" class="nota"></div>
+    </div>
   </section>
 
   <div id="annuncio" class="nascosto" style="position:fixed;inset:0;background:rgba(10,5,20,.97);z-index:60;padding:16px;overflow-y:auto">
@@ -284,6 +293,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="chiudiVisore" class="secondario" style="margin-top:0">Chiudi</button>
       <div id="visoreMedia"></div>
       <div id="visoreReazioni"></div>
+      <p id="visoreViste" class="nota" style="margin:6px 0 0"></p>
       <p id="erroreVisore" class="nota" style="color:var(--errore)"></p>
       <div id="visoreCommenti"></div>
       <textarea id="nuovoCommento" rows="2" maxlength="500" placeholder="Scrivi un commento" style="margin-top:12px"></textarea>
@@ -544,6 +554,7 @@ function creaVoceAlbum(v, reaz){
   c.addEventListener("click", () => apriVisore(v));
   d.appendChild(c);
   if(reaz) d.appendChild(bottoniElemento("album", v.id, reaz));
+  if(v.utente === utente.id && typeof v.visualizzazioni === "number") d.appendChild(el("span", "nota", v.visualizzazioni + " " + tr("viste")));
   return d;
 }
 
@@ -555,6 +566,10 @@ async function apriVisore(v){
   const m = $("visoreMedia");
   m.textContent = "";
   m.appendChild(creaMedia(v.tipo, v.url));
+  $("visoreViste").textContent = "";
+  sb.rpc("registra_vista", {a: v.id}).then(({data}) => {
+    if(voceAperta === v && data !== null && data !== undefined) $("visoreViste").textContent = data + " " + tr("visualizzazioni");
+  });
   const rz = $("visoreReazioni");
   rz.textContent = "";
   caricaReazioni("album", [v.id]).then(reaz => { if(voceAperta === v) rz.appendChild(bottoniElemento("album", v.id, reaz)); });
@@ -565,6 +580,7 @@ function chiudiVisore(){
   $("visore").classList.add("nascosto");
   $("visoreMedia").textContent = "";
   $("visoreReazioni").textContent = "";
+  $("visoreViste").textContent = "";
   voceAperta = null;
 }
 
@@ -1263,6 +1279,10 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["visualizzazioni","views","vues","visualizaciones","Aufrufe"],
+["viste","views","vues","vistas","Aufrufe"],
+["Video guardati","Videos watched","Vidéos regardées","Vídeos vistos","Angesehene Videos"],
+["ultime 24 ore","last 24 hours","dernières 24 heures","últimas 24 horas","letzte 24 Stunden"],
 ["Preferiti","Favorites","Favoris","Favoritos","Favoriten"],
 ["Profili","Profiles","Profils","Perfiles","Profile"],
 ["Foto e video","Photos and videos","Photos et vidéos","Fotos y vídeos","Fotos und Videos"],
@@ -1349,8 +1369,34 @@ new MutationObserver(() => {
 const PREZZO_PRO = "9,99 € al mese oppure 79,99 € all'anno (risparmi circa il 33%)";
 const SECONDI_VIDEO = 15;
 
+async function caricaStatVideo(){
+  const base = () => sb.from("ricompense").select("*", {count: "exact", head: true}).eq("utente", utente.id).eq("riscosso", true);
+  const ieri = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [t, o] = await Promise.all([base(), base().gt("iniziato", ieri)]);
+  $("statVideo").textContent = tr("Video guardati") + ": " + (t.count || 0) + " (" + tr("ultime 24 ore") + ": " + (o.count || 0) + "/10)";
+}
+
+async function caricaStatistiche(){
+  const card = $("cardAdmin"), box = $("statAdmin");
+  const {data, error} = await sb.rpc("statistiche_pubblicita");
+  if(error){ card.classList.add("nascosto"); return; }
+  card.classList.remove("nascosto");
+  box.textContent = "";
+  box.appendChild(el("p", "", "Foto e video visti: " + data.viste_album + " visualizzazioni su " + data.elementi_album + " elementi."));
+  const t = el("table");
+  const intest = el("tr");
+  ["Pubblicità", "Totale", "24 ore", "7 giorni", "30 giorni"].forEach(x => intest.appendChild(el("th", "", x)));
+  t.appendChild(intest);
+  (data.annunci || []).forEach(a => {
+    const r = el("tr");
+    [a.titolo + (a.attivo ? "" : " (spento)"), a.totale, a.ore24, a.giorni7, a.giorni30].forEach(x => r.appendChild(el("td", "", String(x))));
+    t.appendChild(r);
+  });
+  box.appendChild(t);
+}
+
 async function caricaBorsellino(){
-  const {data} = await sb.from("profiles").select("monete,pro").eq("id", utente.id).maybeSingle();
+  const {data} = await sb.from("profiles").select("monete,pro,admin").eq("id", utente.id).maybeSingle();
   if(!data) return;
   $("saldo").textContent = data.pro ? "Illimitate" : (data.monete ?? 0);
   $("titoloPro").textContent = data.pro ? "Sei Pro" : "Passa a Pro";
@@ -1360,6 +1406,8 @@ async function caricaBorsellino(){
   $("bPro").classList.toggle("nascosto", !!data.pro);
   $("bProAnno").classList.toggle("nascosto", !!data.pro);
   $("vantaggi").classList.toggle("nascosto", !!data.pro);
+  caricaStatVideo();
+  if(data.admin) caricaStatistiche(); else $("cardAdmin").classList.add("nascosto");
 }
 
 function mostraAnnuncio(a){
