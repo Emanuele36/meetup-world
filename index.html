@@ -56,7 +56,13 @@ button:disabled{opacity:.6}
 #statAdmin th,#statAdmin td{padding:5px 4px;text-align:right;border-bottom:1px solid var(--bordo)}
 #statAdmin th:first-child,#statAdmin td:first-child{text-align:left}
 .griglia .voce .com{top:4px;left:4px;right:auto;background:rgba(27,18,48,.85);color:var(--testo);border:1px solid var(--bordo)}
-#visore{position:fixed;inset:0;background:rgba(10,5,20,.96);overflow-y:auto;z-index:50;padding:16px}
+#visore,#profiloAperto{position:fixed;inset:0;background:rgba(10,5,20,.96);overflow-y:auto;z-index:50;padding:16px}
+#profiloAperto{z-index:45}
+#scopri .coppia > button[aria-pressed="true"]{background:var(--rosa);border-color:var(--rosa);color:#2b0a18}
+.rigaProfilo{display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;padding:10px}
+.rigaProfilo img{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none;background:#1b1230}
+.rigaProfilo .testoRiga{display:block}
+.rigaProfilo small{display:block;color:var(--tenue);font-weight:400;margin-top:2px}
 .visoreDentro{max-width:440px;margin:0 auto}
 #visoreMedia img,#visoreMedia video{width:100%;max-height:60vh;object-fit:contain;border-radius:12px;margin-top:10px}
 .commento{background:var(--carta);border-radius:12px;padding:8px 12px;margin-top:8px}
@@ -195,6 +201,11 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <label class="nota" style="display:flex;gap:8px;align-items:center;margin:12px 0 0"><input type="checkbox" id="soloSeguiti" style="width:auto;margin:0"> <span>Solo i profili che seguo</span></label>
     <p id="cuoriRicevuti" class="nota" style="margin:10px 0 0"></p>
     <button id="bCerca" class="secondario">Cerca</button>
+    <div class="coppia" style="margin-top:12px">
+      <button id="vistaLista" class="secondario" style="margin-top:0" aria-pressed="true">Lista</button>
+      <button id="vistaSchede" class="secondario" style="margin-top:0" aria-pressed="false">Schede</button>
+    </div>
+    <p id="totProfili" class="nota" style="margin:10px 0 0"></p>
     <div id="elencoProfili"></div>
   </section>
 
@@ -289,6 +300,13 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <h2 id="annuncioTitolo" style="margin-top:0"></h2>
       <video id="annuncioVideo" playsinline style="width:100%;max-height:70vh;border-radius:12px;background:#000"></video>
       <p id="annuncioStato" class="nota"></p>
+    </div>
+  </div>
+
+  <div id="profiloAperto" class="nascosto">
+    <div class="visoreDentro">
+      <button id="chiudiProfilo" class="secondario" style="margin-top:0">Chiudi</button>
+      <div id="profiloContenuto"></div>
     </div>
   </div>
 
@@ -486,6 +504,7 @@ function el(tag, cls, testo){
 function urlSicuro(u){ return u && u.startsWith(SUPABASE_URL) ? u : ""; }
 
 function vai(s){
+  $("profiloAperto").classList.add("nascosto");
   SEZIONI.forEach(x => $(x).classList.toggle("nascosto", x !== s));
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.vai === s));
   avviso("");
@@ -808,14 +827,50 @@ function bottoniReazioni(p, cuori, stelle){
   return riga;
 }
 
-async function caricaScopri(){
+let modoLista = true, scopriDa = 0;
+const PAGINA = 50;
+
+function rigaProfilo(p, cuori, stelle){
+  const b = el("button", "riga rigaProfilo");
+  const img = el("img");
+  img.alt = "";
+  if(urlSicuro(p.foto_url)) img.src = p.foto_url;
+  const t = el("span", "testoRiga");
+  const nome = el("b", "", p.display_name + (p.eta ? ", " + p.eta : "") + (stelle.has(p.id) ? " ★" : "") + (cuori.has(p.id) ? " ♥" : ""));
+  nome.prepend(pallina(onlineSet.has(p.id)));
+  t.appendChild(nome);
+  const dove = [p.citta, p.paese].filter(Boolean).join(", ");
+  if(dove) t.appendChild(el("small", "", dove));
+  b.append(img, t);
+  b.addEventListener("click", () => apriProfilo(p, cuori, stelle));
+  return b;
+}
+
+async function apriProfilo(p, cuori, stelle){
+  onlineSet = await chiOnline([p.id]);
+  const c = $("profiloContenuto");
+  c.textContent = "";
+  c.appendChild(schedaProfilo(p, cuori, stelle));
+  $("profiloAperto").classList.remove("nascosto");
+}
+
+function impostaVista(lista){
+  modoLista = lista;
+  $("vistaLista").setAttribute("aria-pressed", lista);
+  $("vistaSchede").setAttribute("aria-pressed", !lista);
+  caricaScopri();
+}
+
+async function caricaScopri(piu){
+  const ricomincia = piu !== "altri";
   const box = $("elencoProfili");
-  box.textContent = "Carico i profili...";
+  if(ricomincia){ scopriDa = 0; box.textContent = "Carico i profili..."; }
   const {data:mie} = await sb.from("reazioni").select("target,tipo").eq("utente", utente.id);
   const cuori = new Set((mie || []).filter(r => r.tipo === "cuore").map(r => r.target));
   const stelle = new Set((mie || []).filter(r => r.tipo === "stella").map(r => r.target));
   aggiornaCuori();
-  let q = sb.from("profiles").select("*").neq("id", utente.id).not("display_name", "is", null).limit(50);
+  let q = sb.from("profiles").select("*", {count: "exact"}).neq("id", utente.id).not("display_name", "is", null)
+    .order("display_name", {ascending: true}).range(scopriDa, scopriDa + PAGINA - 1);
   const n = $("filtroNome").value.trim();
   if(n) q = q.ilike("display_name", n + "%");
   const c = $("filtroCitta").value.trim();
@@ -824,15 +879,23 @@ async function caricaScopri(){
   if(da) q = q.gte("eta", da);
   if(a) q = q.lte("eta", a);
   if($("soloSeguiti").checked){
-    if(!stelle.size){ box.textContent = tr("Non segui ancora nessun profilo."); return; }
+    if(!stelle.size){ $("totProfili").textContent = ""; box.textContent = tr("Non segui ancora nessun profilo."); return; }
     q = q.in("id", [...stelle]);
   }
-  const {data, error} = await q;
+  const {data, error, count} = await q;
   if(error) return avviso("Non riesco a caricare i profili: " + error.message, "err");
-  box.textContent = "";
-  if(!data.length){ box.textContent = "Nessun profilo trovato. Per provare, crea un secondo account."; return; }
+  if(ricomincia) box.textContent = "";
+  else{ const vecchio = box.querySelector(".altri"); if(vecchio) vecchio.remove(); }
+  $("totProfili").textContent = tr("Profili trovati:") + " " + (count ?? data.length);
+  if(!data.length && ricomincia){ box.textContent = "Nessun profilo trovato. Per provare, crea un secondo account."; return; }
   onlineSet = await chiOnline(data.map(p => p.id));
-  data.forEach(p => box.appendChild(schedaProfilo(p, cuori, stelle)));
+  data.forEach(p => box.appendChild(modoLista ? rigaProfilo(p, cuori, stelle) : schedaProfilo(p, cuori, stelle)));
+  scopriDa += data.length;
+  if(count && scopriDa < count){
+    const b = el("button", "secondario altri", "Mostra altri");
+    b.addEventListener("click", () => caricaScopri("altri"));
+    box.appendChild(b);
+  }
 }
 
 function schedaProfilo(p, cuori, stelle){
@@ -1347,6 +1410,10 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Lista","List","Liste","Lista","Liste"],
+["Schede","Cards","Fiches","Fichas","Karten"],
+["Profili trovati:","Profiles found:","Profils trouvés :","Perfiles encontrados:","Gefundene Profile:"],
+["Mostra altri","Show more","Afficher plus","Mostrar más","Mehr anzeigen"],
 ["Non mostrare quando sono online","Do not show when I am online","Ne pas afficher quand je suis en ligne","No mostrar cuando estoy en línea","Nicht anzeigen, wenn ich online bin"],
 ["Guarda un video per guadagnare monete","Watch a video to earn coins","Regardez une vidéo pour gagner des pièces","Mira un vídeo para ganar monedas","Sieh ein Video an, um Münzen zu verdienen"],
 ["Servono 2 monete per inviare una lettera.","You need 2 coins to send a letter.","Il faut 2 pièces pour envoyer une lettre.","Se necesitan 2 monedas para enviar una carta.","Für einen Brief braucht man 2 Münzen."],
@@ -1549,8 +1616,11 @@ document.querySelectorAll("#nav button").forEach(b => b.addEventListener("click"
   if(b.dataset.vai === "chat") conCh = null;
   vai(b.dataset.vai);
 }));
-$("bCerca").addEventListener("click", caricaScopri);
-$("soloSeguiti").addEventListener("change", caricaScopri);
+$("bCerca").addEventListener("click", () => caricaScopri());
+$("vistaLista").addEventListener("click", () => impostaVista(true));
+$("vistaSchede").addEventListener("click", () => impostaVista(false));
+$("chiudiProfilo").addEventListener("click", () => $("profiloAperto").classList.add("nascosto"));
+$("soloSeguiti").addEventListener("change", () => caricaScopri());
 $("bAlbum").addEventListener("click", aggiungiAlbum);
 $("bCommenta").addEventListener("click", commenta);
 $("chiudiVisore").addEventListener("click", chiudiVisore);
