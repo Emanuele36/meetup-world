@@ -49,6 +49,8 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+.pallina{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle;background:transparent;border:2px solid #6b5b85}
+.pallina.on{background:#3ddc84;border-color:#3ddc84;box-shadow:0 0 8px #3ddc84}
 #statAdmin{overflow-x:auto}
 #statAdmin table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:8px}
 #statAdmin th,#statAdmin td{padding:5px 4px;text-align:right;border-bottom:1px solid var(--bordo)}
@@ -169,6 +171,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <label for="desc">Parlaci di te</label>
     <textarea id="desc" rows="4"></textarea>
 
+    <label class="nota" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="nascondiOnline" style="width:auto;margin:0"> <span>Non mostrare quando sono online</span></label>
     <button id="bSalva">Salva profilo</button>
     <h2>Il mio album</h2>
     <p class="nota">Aggiungi foto e video: si salvano subito.</p>
@@ -303,6 +306,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
   </div>
 
   <p id="avviso" role="status"></p>
+  <button id="bGuadagna" class="nascosto">Guarda un video per guadagnare monete</button>
 </main>
 
 <script>
@@ -330,6 +334,8 @@ function avviso(testo, tipo){
   const el = $("avviso");
   el.textContent = tr(testo || "");
   el.className = tipo || "";
+  const g = document.getElementById("bGuadagna");
+  if(g) g.classList.add("nascosto");
 }
 
 function disegnaChips(gruppo, elenco){
@@ -380,6 +386,7 @@ async function avvia(){
   const {data} = await sb.auth.getUser();
   if(!data || !data.user) return;
   utente = data.user;
+  avviaPresenza();
   $("accesso").classList.add("nascosto");
   $("nav").classList.remove("nascosto");
   avviso("");
@@ -398,6 +405,7 @@ async function avvia(){
     $("lavoro").value = p.lavoro || "";
     $("cerco").value = p.cerco || "";
     $("desc").value = p.descrizione || "";
+    $("nascondiOnline").checked = !!p.nascondi_online;
     scelte.passioni = new Set(p.passioni || []);
     scelte.carattere = new Set(p.carattere || []);
     fotoUrl = p.foto_url || null;
@@ -450,6 +458,7 @@ async function salva(){
       passioni: [...scelte.passioni],
       carattere: [...scelte.carattere],
       descrizione: $("desc").value.trim(),
+      nascondi_online: $("nascondiOnline").checked,
       foto_url: fotoUrl
     };
     const {error} = profiloEsiste
@@ -729,6 +738,7 @@ async function caricaPreferiti(){
     const cuori = new Set((mie || []).filter(r => r.tipo === "cuore").map(r => r.target));
     const stelle = new Set((mie || []).filter(r => r.tipo === "stella").map(r => r.target));
     const {data} = await sb.from("profiles").select("*").in("id", idProfili);
+    onlineSet = await chiOnline((data || []).map(p => p.id));
     (data || []).forEach(p => pp.appendChild(schedaProfilo(p, cuori, stelle)));
   }
 
@@ -821,6 +831,7 @@ async function caricaScopri(){
   if(error) return avviso("Non riesco a caricare i profili: " + error.message, "err");
   box.textContent = "";
   if(!data.length){ box.textContent = "Nessun profilo trovato. Per provare, crea un secondo account."; return; }
+  onlineSet = await chiOnline(data.map(p => p.id));
   data.forEach(p => box.appendChild(schedaProfilo(p, cuori, stelle)));
 }
 
@@ -828,7 +839,9 @@ function schedaProfilo(p, cuori, stelle){
   const s = el("article", "scheda");
   if(urlSicuro(p.foto_url)){ const i = el("img"); i.alt = ""; i.src = p.foto_url; s.appendChild(i); }
   s.appendChild(bottoniReazioni(p, cuori, stelle));
-  s.appendChild(el("h3", "", p.display_name + (p.eta ? ", " + p.eta : "")));
+  const h = el("h3", "", p.display_name + (p.eta ? ", " + p.eta : ""));
+  h.prepend(pallina(onlineSet.has(p.id)));
+  s.appendChild(h);
   const dove = [p.citta, p.paese].filter(Boolean).join(", ");
   if(dove) s.appendChild(el("p", "nota", dove));
   const fisico = [p.altezza ? p.altezza + " cm" : "", p.capelli ? "capelli " + p.capelli.toLowerCase() : "",
@@ -880,10 +893,12 @@ async function elencoChat(){
   lista.textContent = "";
   if(!altri.length){ lista.textContent = "Non hai ancora conversazioni. Vai su Scopri e scrivi a qualcuno."; return; }
   const {data:profili} = await sb.from("profiles").select("id,display_name").in("id", altri);
+  const inLinea = await chiOnline(altri);
   altri.forEach(id => {
     const p = (profili || []).find(x => x.id === id);
     const nome = p && p.display_name ? p.display_name : "Utente";
     const b = el("button", "riga", nome);
+    b.prepend(pallina(inLinea.has(id)));
     b.addEventListener("click", () => { conCh = {id, nome}; apriChat(conCh); });
     lista.appendChild(b);
   });
@@ -892,12 +907,49 @@ async function elencoChat(){
 async function apriChat(c){
   $("listaChat").classList.add("nascosto");
   $("filoChat").classList.remove("nascosto");
-  $("nomeChat").textContent = c.nome;
+  $("nomeChat").textContent = "";
+  $("nomeChat").append(pallina(false), c.nome);
   firmaChat = "";
   await caricaMessaggi();
   $("messaggi").scrollTop = $("messaggi").scrollHeight;
   clearInterval(timer);
   timer = setInterval(caricaMessaggi, 5000);
+}
+
+let onlineSet = new Set(), presenzaAvviata = false;
+
+async function chiOnline(ids){
+  if(!ids.length) return new Set();
+  const {data} = await sb.rpc("chi_e_online", {ids});
+  return new Set(data || []);
+}
+
+function pallina(on){
+  const x = el("span", "pallina" + (on ? " on" : ""));
+  x.title = on ? "Online" : "Offline";
+  x.setAttribute("aria-label", x.title);
+  return x;
+}
+
+function avviaPresenza(){
+  if(presenzaAvviata) return;
+  presenzaAvviata = true;
+  const batti = () => { if(!document.hidden) sb.rpc("segna_online").then(() => {}); };
+  batti();
+  setInterval(batti, 60000);
+  document.addEventListener("visibilitychange", batti);
+}
+
+async function aggiornaPallinaChat(){
+  if(!conCh) return;
+  const set = await chiOnline([conCh.id]);
+  const vecchia = $("nomeChat").querySelector(".pallina");
+  if(vecchia) vecchia.replaceWith(pallina(set.has(conCh.id)));
+}
+
+function avvisoMonete(testo){
+  avviso(testo, "err");
+  $("bGuadagna").classList.remove("nascosto");
 }
 
 async function controllaChiamata(){
@@ -913,6 +965,7 @@ async function controllaChiamata(){
 async function caricaMessaggi(){
   if(!conCh) return;
   controllaChiamata();
+  aggiornaPallinaChat();
   const io = utente.id, lui = conCh.id;
   const {data, error} = await sb.from("messaggi").select("*")
     .or("and(da_id.eq." + io + ",a_id.eq." + lui + "),and(da_id.eq." + lui + ",a_id.eq." + io + ")")
@@ -963,7 +1016,7 @@ async function invia(){
     await aggiornaMonete();
   }catch(e){
     const t = String(e.message || e);
-    avviso(t.includes("Monete finite") ? "Hai finito le monete." : "Messaggio non inviato: " + t, "err");
+    t.includes("Monete finite") ? avvisoMonete("Hai finito le monete.") : avviso("Messaggio non inviato: " + t, "err");
   }finally{
     $("bInvia").disabled = false;
   }
@@ -1209,7 +1262,7 @@ async function inviaLettera(){
     avviso("Lettera inviata.", "ok");
   }catch(e){
     const t = String(e.message || e);
-    avviso(t.includes("Monete finite") ? "Servono 2 monete per inviare una lettera." : "Lettera non inviata: " + t, "err");
+    t.includes("Monete finite") ? avvisoMonete("Servono 2 monete per inviare una lettera.") : avviso("Lettera non inviata: " + t, "err");
   }finally{
     $("bInviaLettera").disabled = false;
   }
@@ -1294,6 +1347,9 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Non mostrare quando sono online","Do not show when I am online","Ne pas afficher quand je suis en ligne","No mostrar cuando estoy en línea","Nicht anzeigen, wenn ich online bin"],
+["Guarda un video per guadagnare monete","Watch a video to earn coins","Regardez une vidéo pour gagner des pièces","Mira un vídeo para ganar monedas","Sieh ein Video an, um Münzen zu verdienen"],
+["Servono 2 monete per inviare una lettera.","You need 2 coins to send a letter.","Il faut 2 pièces pour envoyer une lettre.","Se necesitan 2 monedas para enviar una carta.","Für einen Brief braucht man 2 Münzen."],
 ["visualizzazioni","views","vues","visualizaciones","Aufrufe"],
 ["viste","views","vues","vistas","Aufrufe"],
 ["Video guardati","Videos watched","Vidéos regardées","Vídeos vistos","Angesehene Videos"],
@@ -1500,6 +1556,7 @@ $("bCommenta").addEventListener("click", commenta);
 $("chiudiVisore").addEventListener("click", chiudiVisore);
 $("bIndietro").addEventListener("click", elencoChat);
 $("bInvia").addEventListener("click", invia);
+$("bGuadagna").addEventListener("click", () => { vai("borsellino"); guardaVideo(); });
 $("bGuarda").addEventListener("click", guardaVideo);
 $("bRicevute").addEventListener("click", () => { cassetta = "ricevute"; caricaPosta(); });
 $("bInviate").addEventListener("click", () => { cassetta = "inviate"; caricaPosta(); });
@@ -1535,7 +1592,7 @@ $("bVideo").addEventListener("click", async () => {
   }catch(e){
     if(w) w.close();
     const t = String(e.message || e);
-    avviso(t.includes("Monete finite") ? "Servono 5 monete per la videochiamata: guarda un video o passa a Pro." : "Videochiamata non avviata: " + t, "err");
+    t.includes("Monete finite") ? avvisoMonete("Servono 5 monete per la videochiamata: guarda un video o passa a Pro.") : avviso("Videochiamata non avviata: " + t, "err");
   }finally{
     $("bVideo").disabled = false;
   }
