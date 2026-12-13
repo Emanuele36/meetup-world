@@ -200,7 +200,8 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <div id="filoChat" class="nascosto">
       <button id="bIndietro" class="secondario" style="margin-top:0">Tutte le chat</button>
       <h2 id="nomeChat"></h2>
-      <button id="bVideo" class="secondario" style="margin-top:0">Videochiamata</button>
+      <button id="bVideo" class="secondario" style="margin-top:0">Videochiamata (5 monete, gratis con Pro)</button>
+      <button id="chiamataInArrivo" class="nascosto" style="margin-top:8px;background:var(--oro);color:#2b0a18">Videochiamata in arrivo: tocca per entrare</button>
       <div id="messaggi"></div>
       <textarea id="testoMsg" rows="2" placeholder="Scrivi un messaggio (costa 1 moneta)"></textarea>
       <input id="fileMsg" type="file" accept="image/*,video/*" style="margin-top:8px">
@@ -568,7 +569,7 @@ async function apriVisore(v){
   m.appendChild(creaMedia(v.tipo, v.url));
   $("visoreViste").textContent = "";
   sb.rpc("registra_vista", {a: v.id}).then(({data}) => {
-    if(voceAperta === v && data !== null && data !== undefined) $("visoreViste").textContent = data + " " + tr("visualizzazioni");
+    if(voceAperta === v && data !== null && data !== undefined) $("visoreViste").textContent = data + " " + (data === 1 ? tr("visualizzazione") : tr("visualizzazioni"));
   });
   const rz = $("visoreReazioni");
   rz.textContent = "";
@@ -899,8 +900,19 @@ async function apriChat(c){
   timer = setInterval(caricaMessaggi, 5000);
 }
 
+async function controllaChiamata(){
+  if(!conCh) return;
+  const recente = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const {data} = await sb.from("chiamate").select("stanza").eq("da_id", conCh.id).eq("a_id", utente.id)
+    .gt("creato_il", recente).order("creato_il", {ascending: false}).limit(1);
+  const b = $("chiamataInArrivo");
+  if(data && data.length){ b.dataset.stanza = data[0].stanza; b.classList.remove("nascosto"); }
+  else b.classList.add("nascosto");
+}
+
 async function caricaMessaggi(){
   if(!conCh) return;
+  controllaChiamata();
   const io = utente.id, lui = conCh.id;
   const {data, error} = await sb.from("messaggi").select("*")
     .or("and(da_id.eq." + io + ",a_id.eq." + lui + "),and(da_id.eq." + lui + ",a_id.eq." + io + ")")
@@ -1240,7 +1252,10 @@ const RIGHE = [
 ["Per esempio: elettricista","For example: electrician","Par exemple : électricien","Por ejemplo: electricista","Zum Beispiel: Elektriker"],
 ["Cerca","Search","Rechercher","Buscar","Suchen"],
 ["Tutte le chat","All chats","Toutes les discussions","Todos los chats","Alle Chats"],
-["Videochiamata","Video call","Appel vidéo","Videollamada","Videoanruf"],
+["Videochiamata (5 monete, gratis con Pro)","Video call (5 coins, free with Pro)","Appel vidéo (5 pièces, gratuit avec Pro)","Videollamada (5 monedas, gratis con Pro)","Videoanruf (5 Münzen, gratis mit Pro)"],
+["Videochiamata in arrivo: tocca per entrare","Incoming video call: tap to join","Appel vidéo entrant : touchez pour rejoindre","Videollamada entrante: toca para entrar","Eingehender Videoanruf: tippen zum Beitreten"],
+["Servono 5 monete per la videochiamata: guarda un video o passa a Pro.","You need 5 coins for a video call: watch a video or go Pro.","Il faut 5 pièces pour un appel vidéo : regardez une vidéo ou passez à Pro.","Se necesitan 5 monedas para una videollamada: mira un vídeo o pasa a Pro.","Für einen Videoanruf braucht man 5 Münzen: sieh ein Video an oder werde Pro."],
+["visualizzazione","view","vue","visualización","Aufruf"],
 ["Invia","Send","Envoyer","Enviar","Senden"],
 ["Registra un vocale","Record a voice message","Enregistrer un vocal","Grabar un audio","Sprachnachricht aufnehmen"],
 ["Scrivi un messaggio (costa 1 moneta)","Write a message (costs 1 coin)","Écrivez un message (coûte 1 pièce)","Escribe un mensaje (cuesta 1 moneda)","Schreibe eine Nachricht (kostet 1 Münze)"],
@@ -1505,10 +1520,29 @@ $("bVocaleLettera").addEventListener("click", () => vocale($("bVocaleLettera"), 
 }));
 ["bPro", "bProAnno"].forEach(id => $(id).addEventListener("click", () =>
   avviso("Il pagamento di Pro si attiverà quando il sito sarà online e collegato a un servizio di pagamento.", "")));
-$("bVideo").addEventListener("click", () => {
+const indirizzoStanza = st => "https://meet.jit.si/" + st + "#config.prejoinPageEnabled=false";
+$("bVideo").addEventListener("click", async () => {
   if(!conCh) return;
-  const stanza = "meetupworld" + [utente.id, conCh.id].sort().join("").replace(/-/g, "");
-  window.open("https://meet.jit.si/" + stanza + "#config.prejoinPageEnabled=false", "_blank", "noopener");
+  const w = window.open("", "_blank");
+  $("bVideo").disabled = true;
+  avviso("");
+  try{
+    const {data, error} = await sb.rpc("crea_chiamata", {destinatario: conCh.id});
+    if(error) throw error;
+    await aggiornaMonete();
+    if(w){ w.opener = null; w.location.href = indirizzoStanza(data); }
+    else location.href = indirizzoStanza(data);
+  }catch(e){
+    if(w) w.close();
+    const t = String(e.message || e);
+    avviso(t.includes("Monete finite") ? "Servono 5 monete per la videochiamata: guarda un video o passa a Pro." : "Videochiamata non avviata: " + t, "err");
+  }finally{
+    $("bVideo").disabled = false;
+  }
+});
+$("chiamataInArrivo").addEventListener("click", () => {
+  const st = $("chiamataInArrivo").dataset.stanza;
+  if(st) window.open(indirizzoStanza(st), "_blank", "noopener");
 });
 
 try{ lingua = localStorage.getItem("lingua") || "it"; }catch(e){}
