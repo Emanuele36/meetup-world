@@ -780,6 +780,27 @@ function cartaAlbum(v, p, reaz, cuori, stelle){
   return d;
 }
 
+function cartaIscritto(p, cuori, stelle){
+  const d = el("article", "feed");
+  d.appendChild(el("span", "etichetta", tr("Nuovo iscritto") + " · " + tempoFa(p.iscritto_il)));
+  const testa = el("div", "testa");
+  testa.style.marginTop = "6px";
+  if(urlSicuro(p.foto_url)){ const i = el("img"); i.alt = ""; i.src = p.foto_url; testa.appendChild(i); }
+  const nome = el("button", "", p.display_name + (p.eta ? ", " + p.eta : ""));
+  nome.prepend(pallina(onlineSet.has(p.id)));
+  nome.addEventListener("click", () => apriProfilo(p, cuori, stelle));
+  testa.appendChild(nome);
+  d.appendChild(testa);
+  const dove = [p.citta, p.paese].filter(Boolean).join(", ");
+  if(dove) d.appendChild(el("p", "nota", dove));
+  d.appendChild(bottoniReazioni(p, cuori, stelle));
+  const b = el("button", "secondario", "Vedi profilo");
+  b.style.cssText = "width:auto;margin:8px 0 0;padding:6px 14px;font-size:.9rem";
+  b.addEventListener("click", () => apriProfilo(p, cuori, stelle));
+  d.appendChild(b);
+  return d;
+}
+
 function cartaAnnuncio(a){
   const d = el("article", "feed sponsor");
   d.appendChild(el("span", "etichetta", tr("Pubblicità") + " · " + tempoFa(a.creato_il)));
@@ -793,13 +814,16 @@ function cartaAnnuncio(a){
 async function caricaNovita(){
   const box = $("feedNovita");
   box.textContent = "Carico le novità...";
-  const [r1, r2, r3] = await Promise.all([
+  const [r1, r2, r3, r4] = await Promise.all([
     sb.from("album").select("id,utente,url,tipo,creato_il,visualizzazioni").order("creato_il", {ascending: false}).limit(30),
     sb.rpc("annunci_recenti"),
-    sb.from("reazioni").select("target,tipo").eq("utente", utente.id)
+    sb.from("reazioni").select("target,tipo").eq("utente", utente.id),
+    sb.from("profiles").select("*").neq("id", utente.id).not("display_name", "is", null)
+      .gt("iscritto_il", new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString())
+      .order("iscritto_il", {ascending: false}).limit(10)
   ]);
   if(r1.error) return avviso("Non riesco a caricare le novità: " + r1.error.message, "err");
-  const album = r1.data || [], annunci = r2.error ? [] : (r2.data || []);
+  const album = r1.data || [], annunci = r2.error ? [] : (r2.data || []), iscritti = r4.error ? [] : (r4.data || []);
   const cuori = new Set((r3.data || []).filter(r => r.tipo === "cuore").map(r => r.target));
   const stelle = new Set((r3.data || []).filter(r => r.tipo === "stella").map(r => r.target));
   const idAutori = [...new Set(album.map(v => v.utente))];
@@ -809,12 +833,15 @@ async function caricaNovita(){
     (data || []).forEach(x => { profili[x.id] = x; });
   }
   const reaz = await caricaReazioni("album", album.map(v => v.id));
-  onlineSet = await chiOnline(idAutori);
-  const voci = [...album.map(v => ({t: "album", v, quando: v.creato_il})), ...annunci.map(a => ({t: "annuncio", a, quando: a.creato_il}))]
+  onlineSet = await chiOnline([...idAutori, ...iscritti.map(x => x.id)]);
+  const voci = [...album.map(v => ({t: "album", v, quando: v.creato_il})), ...annunci.map(a => ({t: "annuncio", a, quando: a.creato_il})), ...iscritti.map(x => ({t: "iscritto", p: x, quando: x.iscritto_il}))]
     .sort((x, y) => new Date(y.quando) - new Date(x.quando));
   box.textContent = "";
   if(!voci.length){ box.textContent = tr("Ancora nessuna novità."); return; }
-  voci.forEach(x => box.appendChild(x.t === "album" ? cartaAlbum(x.v, profili[x.v.utente], reaz, cuori, stelle) : cartaAnnuncio(x.a)));
+  voci.forEach(x => box.appendChild(
+    x.t === "album" ? cartaAlbum(x.v, profili[x.v.utente], reaz, cuori, stelle)
+    : x.t === "iscritto" ? cartaIscritto(x.p, cuori, stelle)
+    : cartaAnnuncio(x.a)));
 }
 
 async function caricaPreferiti(){
@@ -1490,6 +1517,8 @@ const RIGHE = [
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
 ["Novità","News","Nouveautés","Novedades","Neuigkeiten"],
+["Nuovo iscritto","New member","Nouveau membre","Nuevo miembro","Neues Mitglied"],
+["Vedi profilo","View profile","Voir le profil","Ver perfil","Profil ansehen"],
 ["Ancora nessuna novità.","Nothing new yet.","Rien de nouveau pour l'instant.","Aún no hay novedades.","Noch nichts Neues."],
 ["adesso","just now","à l'instant","ahora","gerade eben"],
 ["Pubblicità","Ad","Publicité","Publicidad","Werbung"],
