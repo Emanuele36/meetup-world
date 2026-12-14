@@ -49,6 +49,14 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+.feed{background:var(--carta);border-radius:18px;padding:14px;margin-top:14px}
+.feed.sponsor{border:1.5px solid var(--oro)}
+.feed .testa{display:flex;align-items:center;gap:8px}
+.feed .testa img{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none}
+.feed .testa button{width:auto;margin:0;padding:0;background:none;color:var(--testo);text-align:left}
+.feed .media img,.feed .media video{width:100%;max-height:60vh;object-fit:cover;border-radius:12px;margin-top:10px}
+.feed h3{margin:6px 0 0}
+.etichetta{font-size:.75rem;color:var(--oro);font-weight:700}
 .pallina{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle;background:transparent;border:2px solid #6b5b85}
 .pallina.on{background:#3ddc84;border-color:#3ddc84;box-shadow:0 0 8px #3ddc84}
 #statAdmin{overflow-x:auto}
@@ -115,6 +123,7 @@ audio{width:100%;min-width:230px;margin-top:6px}
 
   <nav id="nav" class="nascosto">
     <button data-vai="scopri">Scopri</button>
+    <button data-vai="novita">Novità</button>
     <button data-vai="chat">Chat</button>
     <button data-vai="posta">Posta</button>
     <button data-vai="preferiti">Preferiti</button>
@@ -251,6 +260,11 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="bAnnullaLettera" class="secondario">Annulla</button>
     </div>
     <div id="pLeggi" class="carta nascosto"></div>
+  </section>
+
+  <section id="novita" class="nascosto">
+    <h2 style="margin-top:0">Novità</h2>
+    <div id="feedNovita"></div>
   </section>
 
   <section id="preferiti" class="nascosto">
@@ -492,7 +506,7 @@ async function salva(){
   }
 }
 
-const SEZIONI = ["scopri", "chat", "posta", "preferiti", "profilo", "borsellino"];
+const SEZIONI = ["scopri", "novita", "chat", "posta", "preferiti", "profilo", "borsellino"];
 let conCh = null, timer = null, firmaChat = "";
 
 function el(tag, cls, testo){
@@ -515,6 +529,7 @@ function vai(s){
   if(s === "borsellino") caricaBorsellino();
   if(s === "profilo") caricaMioAlbum();
   if(s === "preferiti") caricaPreferiti();
+  if(s === "novita") caricaNovita();
   if(s === "posta"){ cassetta = "ricevute"; caricaPosta(); }
 }
 
@@ -736,6 +751,70 @@ async function aggiungiAlbum(){
   }finally{
     $("bAlbum").disabled = false;
   }
+}
+
+function tempoFa(iso){
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const g = {it: "g", fr: "j", de: "T"}[lingua] || "d";
+  if(m < 1) return tr("adesso");
+  if(m < 60) return m + " min";
+  if(m < 1440) return Math.floor(m / 60) + " h";
+  return Math.floor(m / 1440) + " " + g;
+}
+
+function cartaAlbum(v, p, reaz, cuori, stelle){
+  const d = el("article", "feed");
+  const testa = el("div", "testa");
+  if(p && urlSicuro(p.foto_url)){ const i = el("img"); i.alt = ""; i.src = p.foto_url; testa.appendChild(i); }
+  const nome = el("button", "", p ? p.display_name : "Utente");
+  nome.prepend(pallina(p ? onlineSet.has(p.id) : false));
+  if(p) nome.addEventListener("click", () => apriProfilo(p, cuori, stelle));
+  testa.append(nome, el("span", "nota", "· " + tempoFa(v.creato_il)));
+  d.appendChild(testa);
+  if(urlSicuro(v.url)){ const m = el("div", "media"); m.appendChild(creaMedia(v.tipo, v.url)); d.appendChild(m); }
+  d.appendChild(bottoniElemento("album", v.id, reaz));
+  const c = el("button", "secondario", "Commenti");
+  c.style.cssText = "width:auto;margin:8px 0 0;padding:6px 14px;font-size:.9rem";
+  c.addEventListener("click", () => apriVisore(v));
+  d.appendChild(c);
+  return d;
+}
+
+function cartaAnnuncio(a){
+  const d = el("article", "feed sponsor");
+  d.appendChild(el("span", "etichetta", tr("Pubblicità") + " · " + tempoFa(a.creato_il)));
+  d.appendChild(el("h3", "", a.titolo));
+  const b = el("button", "", tr("Guarda e guadagna") + " " + a.monete + " " + tr("monete"));
+  b.addEventListener("click", () => { vai("borsellino"); guardaVideo(a.id); });
+  d.appendChild(b);
+  return d;
+}
+
+async function caricaNovita(){
+  const box = $("feedNovita");
+  box.textContent = "Carico le novità...";
+  const [r1, r2, r3] = await Promise.all([
+    sb.from("album").select("id,utente,url,tipo,creato_il,visualizzazioni").order("creato_il", {ascending: false}).limit(30),
+    sb.rpc("annunci_recenti"),
+    sb.from("reazioni").select("target,tipo").eq("utente", utente.id)
+  ]);
+  if(r1.error) return avviso("Non riesco a caricare le novità: " + r1.error.message, "err");
+  const album = r1.data || [], annunci = r2.error ? [] : (r2.data || []);
+  const cuori = new Set((r3.data || []).filter(r => r.tipo === "cuore").map(r => r.target));
+  const stelle = new Set((r3.data || []).filter(r => r.tipo === "stella").map(r => r.target));
+  const idAutori = [...new Set(album.map(v => v.utente))];
+  const profili = {};
+  if(idAutori.length){
+    const {data} = await sb.from("profiles").select("*").in("id", idAutori);
+    (data || []).forEach(x => { profili[x.id] = x; });
+  }
+  const reaz = await caricaReazioni("album", album.map(v => v.id));
+  onlineSet = await chiOnline(idAutori);
+  const voci = [...album.map(v => ({t: "album", v, quando: v.creato_il})), ...annunci.map(a => ({t: "annuncio", a, quando: a.creato_il}))]
+    .sort((x, y) => new Date(y.quando) - new Date(x.quando));
+  box.textContent = "";
+  if(!voci.length){ box.textContent = tr("Ancora nessuna novità."); return; }
+  voci.forEach(x => box.appendChild(x.t === "album" ? cartaAlbum(x.v, profili[x.v.utente], reaz, cuori, stelle) : cartaAnnuncio(x.a)));
 }
 
 async function caricaPreferiti(){
@@ -1410,6 +1489,11 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Novità","News","Nouveautés","Novedades","Neuigkeiten"],
+["Ancora nessuna novità.","Nothing new yet.","Rien de nouveau pour l'instant.","Aún no hay novedades.","Noch nichts Neues."],
+["adesso","just now","à l'instant","ahora","gerade eben"],
+["Pubblicità","Ad","Publicité","Publicidad","Werbung"],
+["Guarda e guadagna","Watch and earn","Regardez et gagnez","Mira y gana","Ansehen und verdienen"],
 ["Lista","List","Liste","Lista","Liste"],
 ["Schede","Cards","Fiches","Fichas","Karten"],
 ["Profili trovati:","Profiles found:","Profils trouvés :","Perfiles encontrados:","Gefundene Profile:"],
@@ -1569,12 +1653,12 @@ function mostraAnnuncio(a){
   });
 }
 
-async function guardaVideo(){
+async function guardaVideo(idScelto){
   $("bGuarda").disabled = true;
   $("linkAnnuncio").textContent = "";
   avviso("");
   try{
-    const {data:a, error} = await sb.rpc("prossimo_annuncio");
+    const {data:a, error} = await sb.rpc("prossimo_annuncio", typeof idScelto === "number" ? {scelto: idScelto} : {});
     if(error) throw error;
     await mostraAnnuncio(a);
     const {error:e2} = await sb.rpc("riscuoti_video", {rid: a.rid});
