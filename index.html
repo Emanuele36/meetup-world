@@ -67,6 +67,14 @@ button:disabled{opacity:.6}
 #visore,#profiloAperto{position:fixed;inset:0;background:rgba(10,5,20,.96);overflow-y:auto;z-index:50;padding:16px}
 #profiloAperto{z-index:45}
 #scopri .coppia > button[aria-pressed="true"]{background:var(--rosa);border-color:var(--rosa);color:#2b0a18}
+.griglia2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.tessera{background:var(--carta);border-radius:14px;overflow:hidden;cursor:pointer}
+.fotoT{position:relative;aspect-ratio:3/4;background:#1b1230}
+.fotoT img{width:100%;height:100%;object-fit:cover;display:block}
+.stellaT{position:absolute;top:0;right:0;width:56px;height:56px;margin:0;padding:0;border-radius:0 0 0 14px;background:rgba(50,35,35,.65);color:#fff;font-size:1.9rem;line-height:1}
+.contiT{position:absolute;left:0;right:0;bottom:0;display:flex;gap:14px;padding:28px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#fff;font-weight:700;font-size:1.05rem}
+.contiT .conto{display:inline-flex;align-items:center;gap:6px}
+.nomeT{padding:10px 12px;font-size:1.1rem;font-weight:700}
 .rigaProfilo{display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;padding:10px}
 .rigaProfilo img{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none;background:#1b1230}
 .rigaProfilo .testoRiga{display:block}
@@ -936,20 +944,53 @@ function bottoniReazioni(p, cuori, stelle){
 let modoLista = true, scopriDa = 0;
 const PAGINA = 50;
 
-function rigaProfilo(p, cuori, stelle){
-  const b = el("button", "riga rigaProfilo");
-  const img = el("img");
-  img.alt = "";
-  if(urlSicuro(p.foto_url)) img.src = p.foto_url;
-  const t = el("span", "testoRiga");
-  const nome = el("b", "", p.display_name + (p.eta ? ", " + p.eta : "") + (stelle.has(p.id) ? " ★" : "") + (cuori.has(p.id) ? " ♥" : ""));
+const ICONA_FOTO = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>';
+const ICONA_VIDEO = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v3.5l5-3v11l-5-3V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>';
+
+async function contaAlbum(ids){
+  const out = {};
+  if(!ids.length) return out;
+  const {data, error} = await sb.rpc("conta_album", {ids});
+  if(!error) (data || []).forEach(r => { out[r.utente] = r; });
+  return out;
+}
+
+function rigaProfilo(p, cuori, stelle, conti){
+  const t = el("div", "tessera");
+  t.setAttribute("role", "button");
+  t.tabIndex = 0;
+  const foto = el("div", "fotoT");
+  if(urlSicuro(p.foto_url)){ const img = el("img"); img.alt = ""; img.src = p.foto_url; foto.appendChild(img); }
+  const st = el("button", "stellaT", stelle.has(p.id) ? "★" : "☆");
+  st.setAttribute("aria-label", "Segui");
+  st.addEventListener("click", async e => {
+    e.stopPropagation();
+    const attivo = stelle.has(p.id);
+    st.disabled = true;
+    const {error} = attivo
+      ? await sb.from("reazioni").delete().eq("utente", utente.id).eq("target", p.id).eq("tipo", "stella")
+      : await sb.from("reazioni").insert({utente: utente.id, target: p.id, tipo: "stella"});
+    st.disabled = false;
+    if(error) return avviso("Non riesco a salvare: " + error.message, "err");
+    if(attivo) stelle.delete(p.id); else stelle.add(p.id);
+    st.textContent = stelle.has(p.id) ? "★" : "☆";
+  });
+  foto.appendChild(st);
+  const k = (conti && conti[p.id]) || {foto: 0, video: 0};
+  const ov = el("div", "contiT");
+  [[ICONA_FOTO, k.foto], [ICONA_VIDEO, k.video]].forEach(([icona, n]) => {
+    const c = el("span", "conto");
+    c.innerHTML = icona + "<b></b>";
+    c.querySelector("b").textContent = n;
+    ov.appendChild(c);
+  });
+  foto.appendChild(ov);
+  t.appendChild(foto);
+  const nome = el("div", "nomeT", p.display_name + (p.eta ? ", " + p.eta : ""));
   nome.prepend(pallina(onlineSet.has(p.id)));
   t.appendChild(nome);
-  const dove = [p.citta, p.paese].filter(Boolean).join(", ");
-  if(dove) t.appendChild(el("small", "", dove));
-  b.append(img, t);
-  b.addEventListener("click", () => apriProfilo(p, cuori, stelle));
-  return b;
+  t.addEventListener("click", () => apriProfilo(p, cuori, stelle));
+  return t;
 }
 
 async function apriProfilo(p, cuori, stelle){
@@ -995,7 +1036,10 @@ async function caricaScopri(piu){
   $("totProfili").textContent = tr("Profili trovati:") + " " + (count ?? data.length);
   if(!data.length && ricomincia){ box.textContent = "Nessun profilo trovato. Per provare, crea un secondo account."; return; }
   onlineSet = await chiOnline(data.map(p => p.id));
-  data.forEach(p => box.appendChild(modoLista ? rigaProfilo(p, cuori, stelle) : schedaProfilo(p, cuori, stelle)));
+  const conti = modoLista ? await contaAlbum(data.map(p => p.id)) : {};
+  let cont = box;
+  if(modoLista) cont = box.querySelector(".griglia2") || box.appendChild(el("div", "griglia2"));
+  data.forEach(p => cont.appendChild(modoLista ? rigaProfilo(p, cuori, stelle, conti) : schedaProfilo(p, cuori, stelle)));
   scopriDa += data.length;
   if(count && scopriDa < count){
     const b = el("button", "secondario altri", "Mostra altri");
