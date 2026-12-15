@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Meetup World</title>
+<title>MeetUp World</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
 :root{
@@ -49,6 +50,12 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+.testata{display:flex;align-items:center;gap:16px;margin:10px 0 6px}
+.testata h1{margin:0;font-family:"Playfair Display",Georgia,serif;font-size:1.9rem;letter-spacing:0}
+.testata h1 span{color:var(--oro)}
+.logo{position:relative;width:62px;height:62px;border-radius:50%;background:linear-gradient(135deg,#7c4dff,#4b2a9c);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(124,77,255,.4);flex:none;border:2px solid #9b6dff}
+.logo > img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.miaFoto{position:absolute;right:-6px;bottom:-6px;width:28px;height:28px;padding:0;margin:0;border-radius:50%;border:2px solid var(--fondo);background:var(--oro);color:#2b0a18;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2}
 .feed{background:var(--carta);border-radius:18px;padding:14px;margin-top:14px}
 .feed.sponsor{border:1.5px solid var(--oro)}
 .feed .testa{display:flex;align-items:center;gap:8px}
@@ -122,7 +129,13 @@ audio{width:100%;min-width:230px;margin-top:6px}
 </head>
 <body>
 <main>
-  <h1>Meetup World</h1>
+  <header class="testata">
+    <div class="logo" id="logoFoto">
+      <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#ffd98a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/><path d="M5 3l.5 1.2 1.2.5-1.2.5L5 6.4l-.5-1.2L3.3 4.7l1.2-.5z"/></svg>
+      <button id="miaFoto" class="miaFoto nascosto" aria-label="Il mio profilo" title="Il mio profilo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></button>
+    </div>
+    <h1>MeetUp <span>World</span></h1>
+  </header>
   <p class="sotto">Incontra persone vere, a partire dalla tua città.</p>
   <select id="lingua" aria-label="Lingua / Language" style="margin-bottom:16px">
     <option value="it">Italiano</option>
@@ -436,6 +449,22 @@ async function esci(){
   location.reload();
 }
 
+function aggiornaMiaFoto(url){
+  $("miaFoto").classList.remove("nascosto");
+  const logo = $("logoFoto");
+  logo.querySelectorAll(":scope > img").forEach(x => x.remove());
+  const svg = logo.querySelector(":scope > svg");
+  if(urlSicuro(url)){
+    const i = el("img");
+    i.alt = "";
+    i.src = url;
+    logo.prepend(i);
+    if(svg) svg.style.display = "none";
+  }else if(svg){
+    svg.style.display = "";
+  }
+}
+
 async function avvia(){
   const {data} = await sb.auth.getUser();
   if(!data || !data.user) return;
@@ -448,6 +477,7 @@ async function avvia(){
   const {data:p, error} = await sb.from("profiles").select("*").eq("id", utente.id).maybeSingle();
   if(error) return avviso("Non riesco a leggere il profilo: " + error.message, "err");
   profiloEsiste = !!p;
+  aggiornaMiaFoto(p && p.foto_url);
   if(p){
     $("nome").value = p.display_name || "";
     $("eta").value = p.eta || "";
@@ -520,6 +550,7 @@ async function salva(){
       : await sb.from("profiles").insert({id: utente.id, ...campi});
     if(error) throw error;
     profiloEsiste = true;
+    aggiornaMiaFoto(fotoUrl);
     avviso("Profilo salvato.", "ok");
   }catch(e){
     avviso("Non è stato possibile salvare: " + (e.message || e), "err");
@@ -1936,6 +1967,10 @@ $("bCommenta").addEventListener("click", commenta);
 $("chiudiVisore").addEventListener("click", chiudiVisore);
 $("bIndietro").addEventListener("click", elencoChat);
 $("bInvia").addEventListener("click", invia);
+$("miaFoto").addEventListener("click", () => vai("profilo"));
+$("logoFoto").addEventListener("click", e => {
+  if(utente && e.target.closest("#miaFoto") === null) vai("profilo");
+});
 $("bGuadagna").addEventListener("click", () => { vai("borsellino"); guardaVideo(); });
 $("bGuarda").addEventListener("click", guardaVideo);
 $("bRicevute").addEventListener("click", () => { cassetta = "ricevute"; caricaPosta(); });
