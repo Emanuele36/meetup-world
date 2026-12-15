@@ -1497,6 +1497,32 @@ async function caricaPosta(){
   aggiornaNonLetti();
 }
 
+function cartaLettera(l, ric, nuova){
+  const d = el("div", "commento");
+  if(nuova) d.style.borderLeft = "4px solid #9b6dff";
+  const testa = el("div");
+  testa.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:baseline";
+  const og = el("strong", "", l.oggetto || tr("(senza oggetto)"));
+  og.style.fontSize = "1.05rem";
+  testa.append(og, el("span", "nota", oraMessaggio(l.creato_il)));
+  d.appendChild(testa);
+  if(l.testo){
+    d.appendChild(el("p", "corpo", l.testo));
+    if(ric) aggiungiTraduci(d, l.testo);
+  }
+  (l.allegati || []).forEach(a => {
+    if(!urlSicuro(a.url)) return;
+    const x = creaMedia(a.tipo, a.url);
+    x.style.cssText = "width:100%;border-radius:12px;margin-top:10px";
+    d.appendChild(x);
+    if(a.trascrizione){
+      d.appendChild(el("p", "nota", a.trascrizione));
+      if(ric) aggiungiTraduci(d, a.trascrizione);
+    }
+  });
+  return d;
+}
+
 function mostraLettereDi(g, nome, foto, ric){
   const box = $("elencoLettere");
   box.textContent = "";
@@ -1510,19 +1536,16 @@ function mostraLettereDi(g, nome, foto, ric){
   a.querySelector(".pallina").remove();
   h.append(a, nome);
   box.appendChild(h);
-  g.lettere.forEach(l => {
-    const nuova = ric && !l.letta;
-    const b = el("button", "riga rigaChat");
-    const mezzo = el("span", "mezzoChat");
-    mezzo.appendChild(el("b", "", l.oggetto || tr("(senza oggetto)")));
-    mezzo.appendChild(el("span", "anteprima" + (nuova ? " nuovo" : ""), (l.testo || "").replace(/\s+/g, " ") || "—"));
-    const destra = el("span", "destraChat");
-    destra.appendChild(el("span", "oraChat", oraMessaggio(l.creato_il)));
-    if(nuova) destra.appendChild(el("span", "badge", "1"));
-    b.append(mezzo, destra);
-    b.addEventListener("click", () => apriLettera(l, nome, ric));
-    box.appendChild(b);
-  });
+  const r = el("button", "", ric ? "Rispondi" : "Scrivi una lettera");
+  r.style.marginTop = "0";
+  r.addEventListener("click", () => nuovaLettera(g.id, ric ? "Re: " + (g.lettere[0].oggetto || "") : ""));
+  box.appendChild(r);
+  const daLeggere = g.lettere.filter(l => ric && !l.letta);
+  g.lettere.forEach(l => box.appendChild(cartaLettera(l, ric, daLeggere.includes(l))));
+  if(daLeggere.length){
+    daLeggere.forEach(l => { l.letta = true; });
+    sb.from("lettere").update({letta: true}).in("id", daLeggere.map(l => l.id)).then(() => aggiornaNonLetti());
+  }
 }
 
 async function apriLettera(l, altro, ric){
