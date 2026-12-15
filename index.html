@@ -1130,9 +1130,14 @@ function avatar(foto, online, piccolo){
 }
 
 async function aggiornaNonLetti(){
-  const {count} = await sb.from("messaggi").select("*", {count: "exact", head: true}).eq("a_id", utente.id).eq("letto", false);
-  const b = document.querySelector('#nav [data-vai="chat"]');
-  if(b) b.textContent = count ? "Chat " + count : "Chat";
+  const [m, l] = await Promise.all([
+    sb.from("messaggi").select("*", {count: "exact", head: true}).eq("a_id", utente.id).eq("letto", false),
+    sb.from("lettere").select("*", {count: "exact", head: true}).eq("a_id", utente.id).eq("letta", false)
+  ]);
+  const bc = document.querySelector('#nav [data-vai="chat"]');
+  if(bc) bc.textContent = m.count ? "Chat " + m.count : "Chat";
+  const bp = document.querySelector('#nav [data-vai="posta"]');
+  if(bp) bp.textContent = l.count ? tr("Posta") + " " + l.count : tr("Posta");
 }
 
 async function elencoChat(){
@@ -1447,23 +1452,75 @@ function mostraPosta(v){
   ["pLista", "pScrivi", "pLeggi"].forEach(x => $(x).classList.toggle("nascosto", x !== v));
 }
 
+function sintesiLettera(l){
+  return (l.oggetto || tr("(senza oggetto)")) + (l.testo ? " - " + l.testo.replace(/\s+/g, " ") : "");
+}
+
 async function caricaPosta(){
   mostraPosta("pLista");
   const box = $("elencoLettere");
   box.textContent = "Carico la posta...";
   const ric = cassetta === "ricevute";
   const {data, error} = await sb.from("lettere").select("*")
-    .eq(ric ? "a_id" : "da_id", utente.id).order("creato_il", {ascending:false}).limit(100);
+    .eq(ric ? "a_id" : "da_id", utente.id).order("creato_il", {ascending:false}).limit(200);
   if(error) return avviso("Non riesco a caricare la posta: " + error.message, "err");
   box.textContent = "";
   if(!data.length){ box.textContent = ric ? "Nessuna lettera ricevuta." : "Non hai ancora inviato lettere."; return; }
-  const ids = [...new Set(data.map(l => ric ? l.da_id : l.a_id))];
-  const {data:pr} = await sb.from("profiles").select("id,display_name").in("id", ids);
-  const nome = id => ((pr || []).find(p => p.id === id) || {}).display_name || "Utente";
+  const gruppi = {}, ordine = [];
   data.forEach(l => {
-    const altro = nome(ric ? l.da_id : l.a_id);
-    const b = el("button", "riga", (ric && !l.letta ? "● " : "") + (l.oggetto || "(senza oggetto)") + " - " + altro);
-    b.addEventListener("click", () => apriLettera(l, altro, ric));
+    const id = ric ? l.da_id : l.a_id;
+    if(!gruppi[id]){ gruppi[id] = {id, lettere: [], nuove: 0}; ordine.push(id); }
+    gruppi[id].lettere.push(l);
+    if(ric && !l.letta) gruppi[id].nuove++;
+  });
+  const {data:pr} = await sb.from("profiles").select("id,display_name,foto_url").in("id", ordine);
+  const inLinea = await chiOnline(ordine);
+  ordine.forEach(id => {
+    const g = gruppi[id];
+    const p = (pr || []).find(x => x.id === id);
+    const nome = p && p.display_name ? p.display_name : "Utente";
+    const foto = p && p.foto_url;
+    const ultima = g.lettere[0];
+    const b = el("button", "riga rigaChat");
+    b.appendChild(avatar(foto, inLinea.has(id)));
+    const mezzo = el("span", "mezzoChat");
+    mezzo.appendChild(el("b", "", nome));
+    mezzo.appendChild(el("span", "anteprima" + (g.nuove ? " nuovo" : ""), (ric ? "" : tr("Tu") + ": ") + sintesiLettera(ultima)));
+    const destra = el("span", "destraChat");
+    destra.appendChild(el("span", "oraChat", oraMessaggio(ultima.creato_il)));
+    if(g.nuove) destra.appendChild(el("span", "badge", String(g.nuove)));
+    else if(g.lettere.length > 1) destra.appendChild(el("span", "oraChat", g.lettere.length + " " + tr("lettere")));
+    b.append(mezzo, destra);
+    b.addEventListener("click", () => mostraLettereDi(g, nome, foto, ric));
+    box.appendChild(b);
+  });
+  aggiornaNonLetti();
+}
+
+function mostraLettereDi(g, nome, foto, ric){
+  const box = $("elencoLettere");
+  box.textContent = "";
+  const ind = el("button", "secondario", "Indietro");
+  ind.style.marginTop = "0";
+  ind.addEventListener("click", caricaPosta);
+  box.appendChild(ind);
+  const h = el("h2");
+  h.style.cssText = "display:flex;align-items:center;gap:10px";
+  const a = avatar(foto, false, true);
+  a.querySelector(".pallina").remove();
+  h.append(a, nome);
+  box.appendChild(h);
+  g.lettere.forEach(l => {
+    const nuova = ric && !l.letta;
+    const b = el("button", "riga rigaChat");
+    const mezzo = el("span", "mezzoChat");
+    mezzo.appendChild(el("b", "", l.oggetto || tr("(senza oggetto)")));
+    mezzo.appendChild(el("span", "anteprima" + (nuova ? " nuovo" : ""), (l.testo || "").replace(/\s+/g, " ") || "—"));
+    const destra = el("span", "destraChat");
+    destra.appendChild(el("span", "oraChat", oraMessaggio(l.creato_il)));
+    if(nuova) destra.appendChild(el("span", "badge", "1"));
+    b.append(mezzo, destra);
+    b.addEventListener("click", () => apriLettera(l, nome, ric));
     box.appendChild(b);
   });
 }
@@ -1494,7 +1551,7 @@ async function apriLettera(l, altro, ric){
   const i = el("button", "secondario", "Indietro");
   i.addEventListener("click", caricaPosta);
   c.appendChild(i);
-  if(ric && !l.letta) await sb.from("lettere").update({letta:true}).eq("id", l.id);
+  if(ric && !l.letta){ await sb.from("lettere").update({letta:true}).eq("id", l.id); aggiornaNonLetti(); }
 }
 
 async function nuovaLettera(destId, oggetto){
@@ -1630,6 +1687,8 @@ const RIGHE = [
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
 ["Tu","You","Toi","Tú","Du"],
+["lettere","letters","lettres","cartas","Briefe"],
+["(senza oggetto)","(no subject)","(sans objet)","(sin asunto)","(kein Betreff)"],
 ["Vocale","Voice message","Message vocal","Mensaje de voz","Sprachnachricht"],
 ["Novità","News","Nouveautés","Novedades","Neuigkeiten"],
 ["Nuovo iscritto","New member","Nouveau membre","Nuevo miembro","Neues Mitglied"],
