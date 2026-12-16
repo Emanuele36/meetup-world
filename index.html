@@ -91,9 +91,17 @@ button:disabled{opacity:.6}
 .commento{background:var(--carta);border-radius:12px;padding:8px 12px;margin-top:8px}
 .commento b{display:block;font-size:.85rem;color:var(--tenue)}
 audio{width:100%;min-width:230px;margin-top:6px}
-#nav button{width:auto;flex:1 1 auto;margin:0;padding:10px 6px;font-size:.9rem;background:transparent;color:var(--testo);border:1.5px solid var(--bordo)}
-#nav button[aria-pressed="true"]{background:var(--rosa);border-color:var(--rosa);color:#2b0a18}
-#monNav{color:var(--oro);font-weight:700;font-size:.9rem;white-space:nowrap}
+#nav{gap:10px}
+#nav button{display:inline-flex;align-items:center;gap:8px;width:auto;flex:0 0 auto;margin:0;padding:10px 16px;font-size:.95rem;font-weight:600;border-radius:999px;background:rgba(255,255,255,.05);color:#d9d0ee;border:1px solid rgba(255,255,255,.14)}
+#nav button svg{width:18px;height:18px;flex:none;color:#f0c35a}
+.pillLingua{display:inline-flex;align-items:center;gap:8px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);margin-bottom:16px;color:#d9d0ee}
+.pillLingua svg{width:18px;height:18px;flex:none;color:#f0c35a}
+.pillLingua select{width:auto;border:0;border-radius:0;background:transparent;padding:10px 2px;font-size:.95rem;font-weight:600;color:#d9d0ee}
+.pillLingua select option{color:#f6eef7;background:#2a1d44}
+#nav button[aria-pressed="true"]{background:linear-gradient(135deg,#8b5cf6,#6d3df0);border-color:#a98bff;color:#fff;box-shadow:0 4px 16px rgba(124,77,255,.45)}
+#nav button[aria-pressed="true"] svg{color:#fff}
+#nav #monNav{color:var(--oro);border-color:rgba(240,195,90,.45);background:rgba(240,195,90,.08);white-space:nowrap}
+#nav #monNav[aria-pressed="true"]{background:linear-gradient(135deg,#8b5cf6,#6d3df0);border-color:#a98bff;color:#fff}
 .scheda{background:var(--carta);border-radius:18px;padding:16px;margin-top:14px}
 .scheda img{width:100%;max-height:340px;object-fit:cover;border-radius:12px}
 .scheda video{width:100%;border-radius:12px;margin-top:8px}
@@ -137,14 +145,14 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <h1>MeetUp <span>World</span></h1>
   </header>
   <p class="sotto">Incontra persone vere, a partire dalla tua città.</p>
-  <select id="lingua" aria-label="Lingua / Language" style="margin-bottom:16px">
-    <option value="it">Italiano</option>
-    <option value="en">English</option>
-    <option value="fr">Français</option>
-    <option value="es">Español</option>
-    <option value="de">Deutsch</option>
-    <option value="altro">Altre lingue / More languages</option>
-  </select>
+  <label class="pillLingua"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3.5 3 14.5 0 18"/><path d="M12 3c-3 3.5-3 14.5 0 18"/></svg><select id="lingua" aria-label="Lingua / Language">
+    <option value="it">🇮🇹 Italiano</option>
+    <option value="en">🇬🇧 English</option>
+    <option value="fr">🇫🇷 Français</option>
+    <option value="es">🇪🇸 Español</option>
+    <option value="de">🇩🇪 Deutsch</option>
+    <option value="altro">🌐 Altre lingue / More languages</option>
+  </select></label>
   <div id="gt"></div>
 
   <section id="accesso" class="carta">
@@ -157,13 +165,13 @@ audio{width:100%;min-width:230px;margin-top:6px}
   </section>
 
   <nav id="nav" class="nascosto">
-    <button data-vai="scopri">Scopri</button>
-    <button data-vai="novita">Novità</button>
-    <button data-vai="chat">Chat</button>
-    <button data-vai="posta">Posta</button>
-    <button data-vai="preferiti">Preferiti</button>
-    <button data-vai="profilo">Profilo</button>
-    <button data-vai="borsellino" id="monNav"></button>
+    <button data-vai="borsellino" id="monNav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/></svg><span class="et">Portafoglio</span></button>
+    <button data-vai="scopri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span class="et">Cerca persone</span></button>
+    <button data-vai="profilo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span class="et">Profilo</span></button>
+    <button data-vai="novita"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg><span class="et">Novità</span></button>
+    <button data-vai="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="et">Chat</span></button>
+    <button data-vai="posta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span class="et">Email</span></button>
+    <button data-vai="preferiti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span class="et">Preferiti</span></button>
   </nav>
 
   <section id="profilo" class="carta nascosto">
@@ -590,7 +598,7 @@ async function aggiornaMonete(){
   const {data} = await sb.from("profiles").select("monete,pro").eq("id", utente.id).maybeSingle();
   if(!data) return;
   $("monete").textContent = data.monete ?? 10;
-  $("monNav").textContent = data.pro ? "Pro" : (data.monete ?? 10) + " " + tr("monete");
+  $("monNav").querySelector(".et").textContent = tr("Portafoglio") + (data.pro ? " Pro" : " · " + (data.monete ?? 10));
 }
 
 let contiAlbum = {pro: false, foto: 0, video: 0}, voceAperta = null;
@@ -1166,9 +1174,9 @@ async function aggiornaNonLetti(){
     sb.from("lettere").select("*", {count: "exact", head: true}).eq("a_id", utente.id).eq("letta", false)
   ]);
   const bc = document.querySelector('#nav [data-vai="chat"]');
-  if(bc) bc.textContent = m.count ? "Chat " + m.count : "Chat";
+  if(bc) bc.querySelector(".et").textContent = m.count ? "Chat " + m.count : "Chat";
   const bp = document.querySelector('#nav [data-vai="posta"]');
-  if(bp) bp.textContent = l.count ? tr("Posta") + " " + l.count : tr("Posta");
+  if(bp) bp.querySelector(".et").textContent = l.count ? tr("Email") + " " + l.count : tr("Email");
 }
 
 async function elencoChat(){
@@ -1740,6 +1748,8 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Cerca persone","Find people","Chercher des gens","Buscar personas","Leute finden"],
+["Portafoglio","Wallet","Portefeuille","Cartera","Geldbörse"],
 ["Tu","You","Toi","Tú","Du"],
 ["lettere","letters","lettres","cartas","Briefe"],
 ["(senza oggetto)","(no subject)","(sans objet)","(sin asunto)","(kein Betreff)"],
