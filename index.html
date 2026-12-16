@@ -50,6 +50,7 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+.rigaChat .azione{width:auto;margin:0;padding:8px 16px;border-radius:999px;font-size:.9rem;flex:none}
 .testata{display:flex;align-items:center;gap:16px;margin:10px 0 6px}
 .testata h1{margin:0;font-family:"Playfair Display",Georgia,serif;font-size:1.9rem;letter-spacing:0}
 .testata h1 span{color:var(--oro)}
@@ -170,6 +171,8 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <button data-vai="profilo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span class="et">Profilo</span></button>
     <button data-vai="novita"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg><span class="et">Novità</span></button>
     <button data-vai="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="et">Chat</span></button>
+    <button data-vai="incontri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span class="et">Incontri</span></button>
+    <button data-vai="videochiamate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-4v12l-7-4z"/></svg><span class="et">Videochiamate</span></button>
     <button data-vai="posta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span class="et">Email</span></button>
     <button data-vai="preferiti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span class="et">Preferiti</span></button>
   </nav>
@@ -303,6 +306,34 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="bAnnullaLettera" class="secondario">Annulla</button>
     </div>
     <div id="pLeggi" class="carta nascosto"></div>
+  </section>
+
+  <section id="videochiamate" class="nascosto">
+    <div id="chiamateArrivo"></div>
+    <h2 style="margin-top:0">Persone online</h2>
+    <div id="chiamateOnline"></div>
+    <h2>Cronologia</h2>
+    <div id="chiamateStorico"></div>
+    <p class="nota">Una videochiamata costa 5 monete, gratis con Pro.</p>
+  </section>
+
+  <section id="incontri" class="nascosto">
+    <div id="incLista">
+      <button id="bProponi" style="margin-top:0">Proponi un incontro</button>
+      <div id="elencoIncontri" style="margin-top:12px"></div>
+    </div>
+    <div id="incNuovo" class="carta nascosto">
+      <label for="iDest" style="margin-top:0">Con chi</label>
+      <select id="iDest"></select>
+      <label for="iQuando">Quando</label>
+      <input id="iQuando" type="datetime-local">
+      <label for="iLuogo">Dove</label>
+      <input id="iLuogo" maxlength="120">
+      <label for="iNota">Messaggio (facoltativo)</label>
+      <textarea id="iNota" rows="3" maxlength="300"></textarea>
+      <button id="bInviaIncontro">Invia proposta</button>
+      <button id="bAnnullaIncontro" class="secondario">Annulla</button>
+    </div>
   </section>
 
   <section id="novita" class="nascosto">
@@ -567,7 +598,7 @@ async function salva(){
   }
 }
 
-const SEZIONI = ["scopri", "novita", "chat", "posta", "preferiti", "profilo", "borsellino"];
+const SEZIONI = ["scopri", "novita", "chat", "incontri", "videochiamate", "posta", "preferiti", "profilo", "borsellino"];
 let conCh = null, timer = null, firmaChat = "";
 
 function el(tag, cls, testo){
@@ -591,6 +622,8 @@ function vai(s){
   if(s === "profilo") caricaMioAlbum();
   if(s === "preferiti") caricaPreferiti();
   if(s === "novita") caricaNovita();
+  if(s === "incontri") caricaIncontri();
+  if(s === "videochiamate"){ caricaVideochiamate(); timer = setInterval(caricaVideochiamate, 10000); }
   if(s === "posta"){ cassetta = "ricevute"; caricaPosta(); }
 }
 
@@ -905,6 +938,163 @@ async function caricaNovita(){
     : cartaAnnuncio(x.a)));
 }
 
+async function profiliDi(ids){
+  const m = {};
+  if(!ids.length) return m;
+  const {data} = await sb.from("profiles").select("id,display_name,foto_url,citta").in("id", ids);
+  (data || []).forEach(x => { m[x.id] = x; });
+  return m;
+}
+
+function rigaPersona(p, sotto, online, testoBottone, azione, evidenzia){
+  const r = el("div", "riga rigaChat");
+  r.style.borderRadius = "12px";
+  if(evidenzia) r.style.border = "1.5px solid var(--oro)";
+  r.appendChild(avatar(p && p.foto_url, online));
+  const mezzo = el("span", "mezzoChat");
+  mezzo.appendChild(el("b", "", p && p.display_name ? p.display_name : "Utente"));
+  if(sotto) mezzo.appendChild(el("span", "anteprima", sotto));
+  r.appendChild(mezzo);
+  const b = el("button", "azione", testoBottone);
+  b.addEventListener("click", () => azione(b));
+  r.appendChild(b);
+  return r;
+}
+
+async function chiama(dest, btn){
+  const w = window.open("", "_blank");
+  if(btn) btn.disabled = true;
+  avviso("");
+  try{
+    const {data, error} = await sb.rpc("crea_chiamata", {destinatario: dest});
+    if(error) throw error;
+    await aggiornaMonete();
+    if(w){ w.opener = null; w.location.href = indirizzoStanza(data); } else location.href = indirizzoStanza(data);
+  }catch(e){
+    if(w) w.close();
+    const t = String(e.message || e);
+    if(t.includes("Monete finite")) avvisoMonete("Servono 5 monete per la videochiamata: guarda un video o passa a Pro.");
+    else avviso("Videochiamata non avviata: " + t, "err");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function caricaVideochiamate(){
+  const arrivo = $("chiamateArrivo"), on = $("chiamateOnline"), st = $("chiamateStorico");
+  const recente = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const [a, b, c] = await Promise.all([
+    sb.from("chiamate").select("*").eq("a_id", utente.id).gt("creato_il", recente).order("creato_il", {ascending: false}),
+    sb.rpc("utenti_online"),
+    sb.from("chiamate").select("*").order("creato_il", {ascending: false}).limit(20)
+  ]);
+  const inArrivo = [];
+  (a.data || []).forEach(x => { if(!inArrivo.some(y => y.da_id === x.da_id)) inArrivo.push(x); });
+  const idOnline = b.data || [], storico = c.data || [];
+  const ids = [...new Set([...inArrivo.map(x => x.da_id), ...idOnline, ...storico.map(x => x.da_id === utente.id ? x.a_id : x.da_id)])];
+  const pr = await profiliDi(ids);
+  const setOn = new Set(idOnline);
+  [arrivo, on, st].forEach(x => { x.textContent = ""; });
+  inArrivo.forEach(x => arrivo.appendChild(rigaPersona(pr[x.da_id], tr("Ti sta chiamando"), setOn.has(x.da_id), tr("Unisciti"),
+    () => window.open(indirizzoStanza(x.stanza), "_blank", "noopener"), true)));
+  if(!idOnline.length) on.appendChild(el("p", "nota", tr("Nessuno è online adesso.")));
+  idOnline.forEach(id => on.appendChild(rigaPersona(pr[id], pr[id] && pr[id].citta, true, tr("Chiama"), btn => chiama(id, btn))));
+  if(!storico.length) st.appendChild(el("p", "nota", tr("Nessuna videochiamata ancora.")));
+  storico.forEach(x => {
+    const altro = x.da_id === utente.id ? x.a_id : x.da_id;
+    st.appendChild(rigaPersona(pr[altro], tr(x.da_id === utente.id ? "Chiamata inviata" : "Chiamata ricevuta") + " · " + oraMessaggio(x.creato_il),
+      setOn.has(altro), tr("Richiama"), btn => chiama(altro, btn)));
+  });
+}
+
+function mostraIncontri(v){
+  $("incLista").classList.toggle("nascosto", v !== "lista");
+  $("incNuovo").classList.toggle("nascosto", v !== "nuovo");
+}
+
+function quandoTesto(iso){
+  return new Date(iso).toLocaleString(LOCALI[lingua] || "it-IT", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+}
+
+async function rispondiIncontro(id, nuovo){
+  const {error} = await sb.rpc("rispondi_incontro", {i: id, nuovo});
+  if(error) return avviso("Non riesco ad aggiornare: " + error.message, "err");
+  caricaIncontri();
+  aggiornaNonLetti();
+}
+
+async function caricaIncontri(){
+  mostraIncontri("lista");
+  const box = $("elencoIncontri");
+  box.textContent = "Carico gli incontri...";
+  const {data, error} = await sb.from("incontri").select("*").order("quando", {ascending: true}).limit(100);
+  if(error) return avviso("Non riesco a caricare gli incontri: " + error.message, "err");
+  const pr = await profiliDi([...new Set(data.map(i => i.da_id === utente.id ? i.a_id : i.da_id))]);
+  const ora = Date.now(), usati = new Set();
+  const futuro = i => new Date(i.quando).getTime() > ora;
+  const gruppi = [
+    ["Da confermare", i => i.stato === "proposto" && i.a_id === utente.id && futuro(i)],
+    ["Prossimi incontri", i => i.stato === "accettato" && futuro(i)],
+    ["Proposte inviate", i => i.stato === "proposto" && i.da_id === utente.id && futuro(i)],
+    ["Passati e chiusi", () => true]
+  ];
+  box.textContent = "";
+  if(!data.length){ box.appendChild(el("p", "nota", tr("Nessun incontro."))); return; }
+  gruppi.forEach(([titolo, filtro], n) => {
+    let lista = data.filter(i => !usati.has(i.id) && filtro(i));
+    if(n === 3) lista = lista.reverse().slice(0, 15);
+    lista.forEach(i => usati.add(i.id));
+    if(!lista.length) return;
+    box.appendChild(el("h2", "", titolo));
+    lista.forEach(i => {
+      const altro = i.da_id === utente.id ? i.a_id : i.da_id;
+      const d = el("div", "commento");
+      d.appendChild(el("strong", "", (pr[altro] && pr[altro].display_name) || "Utente"));
+      d.appendChild(el("p", "corpo", quandoTesto(i.quando) + (i.luogo ? " · " + i.luogo : "")));
+      if(i.nota) d.appendChild(el("p", "nota corpo", i.nota));
+      const nomeStato = {proposto: "In attesa", accettato: "Accettato", rifiutato: "Rifiutato", annullato: "Annullato"}[i.stato];
+      if(n === 3) d.appendChild(el("p", "nota", tr(nomeStato)));
+      const azioni = [];
+      if(n === 0) azioni.push(["Accetta", "accettato"], ["Rifiuta", "rifiutato"]);
+      if(n === 1 || n === 2) azioni.push(["Annulla", "annullato"]);
+      azioni.forEach(([testo, nuovo]) => {
+        const b = el("button", testo === "Rifiuta" || testo === "Annulla" ? "secondario" : "", testo);
+        b.style.cssText = "width:auto;display:inline-block;margin:8px 8px 0 0;padding:6px 14px;font-size:.9rem";
+        b.addEventListener("click", () => rispondiIncontro(i.id, nuovo));
+        d.appendChild(b);
+      });
+      box.appendChild(d);
+    });
+  });
+}
+
+async function nuovoIncontro(){
+  mostraIncontri("nuovo");
+  const {data} = await sb.from("profiles").select("id,display_name,citta").neq("id", utente.id).not("display_name", "is", null).limit(200);
+  const sel = $("iDest");
+  sel.textContent = "";
+  (data || []).forEach(x => {
+    const o = el("option", "", x.display_name + (x.citta ? " (" + x.citta + ")" : ""));
+    o.value = x.id;
+    sel.appendChild(o);
+  });
+  $("iQuando").value = ""; $("iLuogo").value = ""; $("iNota").value = "";
+}
+
+async function inviaIncontro(){
+  const dest = $("iDest").value, quando = $("iQuando").value;
+  if(!dest) return avviso("Scegli con chi vuoi incontrarti.", "err");
+  if(!quando) return avviso("Scegli data e ora.", "err");
+  const quandoISO = new Date(quando).toISOString();
+  if(new Date(quando).getTime() <= Date.now()) return avviso("La data deve essere nel futuro.", "err");
+  $("bInviaIncontro").disabled = true;
+  const {error} = await sb.rpc("proponi_incontro", {destinatario: dest, quando_in: quandoISO, luogo_in: $("iLuogo").value.trim(), nota_in: $("iNota").value.trim()});
+  $("bInviaIncontro").disabled = false;
+  if(error) return avviso("Proposta non inviata: " + error.message, "err");
+  await caricaIncontri();
+  avviso("Proposta inviata.", "ok");
+}
+
 async function caricaPreferiti(){
   const vuoto = () => tr("Nessun preferito in questa sezione.");
   const pp = $("prefProfili"), pa = $("prefAlbum"), pc = $("prefCommenti");
@@ -1169,14 +1359,22 @@ function avatar(foto, online, piccolo){
 }
 
 async function aggiornaNonLetti(){
-  const [m, l] = await Promise.all([
-    sb.from("messaggi").select("*", {count: "exact", head: true}).eq("a_id", utente.id).eq("letto", false),
-    sb.from("lettere").select("*", {count: "exact", head: true}).eq("a_id", utente.id).eq("letta", false)
+  const recente = new Date(Date.now() - 3 * 60 * 1000).toISOString(), adesso = new Date().toISOString();
+  const conta = (t, f) => f(sb.from(t).select("*", {count: "exact", head: true}));
+  const [m, l, c, i] = await Promise.all([
+    conta("messaggi", q => q.eq("a_id", utente.id).eq("letto", false)),
+    conta("lettere", q => q.eq("a_id", utente.id).eq("letta", false)),
+    conta("chiamate", q => q.eq("a_id", utente.id).gt("creato_il", recente)),
+    conta("incontri", q => q.eq("a_id", utente.id).eq("stato", "proposto").gt("quando", adesso))
   ]);
-  const bc = document.querySelector('#nav [data-vai="chat"]');
-  if(bc) bc.querySelector(".et").textContent = m.count ? "Chat " + m.count : "Chat";
-  const bp = document.querySelector('#nav [data-vai="posta"]');
-  if(bp) bp.querySelector(".et").textContent = l.count ? tr("Email") + " " + l.count : tr("Email");
+  const metti = (vai, nome, n) => {
+    const b = document.querySelector('#nav [data-vai="' + vai + '"] .et');
+    if(b) b.textContent = n ? tr(nome) + " " + n : tr(nome);
+  };
+  metti("chat", "Chat", m.count);
+  metti("posta", "Email", l.count);
+  metti("videochiamate", "Videochiamate", c.count);
+  metti("incontri", "Incontri", i.count);
 }
 
 async function elencoChat(){
@@ -1748,6 +1946,36 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Incontri","Meetings","Rencontres","Citas","Treffen"],
+["Videochiamate","Video calls","Appels vidéo","Videollamadas","Videoanrufe"],
+["Persone online","People online","Personnes en ligne","Personas en línea","Personen online"],
+["Cronologia","History","Historique","Historial","Verlauf"],
+["Chiama","Call","Appeler","Llamar","Anrufen"],
+["Richiama","Call back","Rappeler","Volver a llamar","Zurückrufen"],
+["Unisciti","Join","Rejoindre","Unirse","Beitreten"],
+["Ti sta chiamando","Is calling you","Vous appelle","Te está llamando","Ruft dich an"],
+["Nessuno è online adesso.","No one is online now.","Personne n'est en ligne.","Nadie está en línea ahora.","Gerade ist niemand online."],
+["Nessuna videochiamata ancora.","No video calls yet.","Aucun appel vidéo pour l'instant.","Aún no hay videollamadas.","Noch keine Videoanrufe."],
+["Chiamata inviata","Outgoing call","Appel émis","Llamada enviada","Ausgehender Anruf"],
+["Chiamata ricevuta","Incoming call","Appel reçu","Llamada recibida","Eingehender Anruf"],
+["Una videochiamata costa 5 monete, gratis con Pro.","A video call costs 5 coins, free with Pro.","Un appel vidéo coûte 5 pièces, gratuit avec Pro.","Una videollamada cuesta 5 monedas, gratis con Pro.","Ein Videoanruf kostet 5 Münzen, gratis mit Pro."],
+["Proponi un incontro","Propose a meeting","Proposer une rencontre","Proponer una cita","Treffen vorschlagen"],
+["Con chi","With whom","Avec qui","Con quién","Mit wem"],
+["Quando","When","Quand","Cuándo","Wann"],
+["Dove","Where","Où","Dónde","Wo"],
+["Messaggio (facoltativo)","Message (optional)","Message (facultatif)","Mensaje (opcional)","Nachricht (optional)"],
+["Invia proposta","Send proposal","Envoyer la proposition","Enviar propuesta","Vorschlag senden"],
+["Da confermare","To confirm","À confirmer","Por confirmar","Zu bestätigen"],
+["Prossimi incontri","Upcoming meetings","Prochaines rencontres","Próximas citas","Nächste Treffen"],
+["Proposte inviate","Sent proposals","Propositions envoyées","Propuestas enviadas","Gesendete Vorschläge"],
+["Passati e chiusi","Past and closed","Passées et closes","Pasadas y cerradas","Vergangen und abgeschlossen"],
+["Accetta","Accept","Accepter","Aceptar","Annehmen"],
+["Rifiuta","Decline","Refuser","Rechazar","Ablehnen"],
+["Nessun incontro.","No meetings.","Aucune rencontre.","Sin citas.","Keine Treffen."],
+["In attesa","Pending","En attente","Pendiente","Ausstehend"],
+["Accettato","Accepted","Accepté","Aceptado","Angenommen"],
+["Rifiutato","Declined","Refusé","Rechazado","Abgelehnt"],
+["Annullato","Cancelled","Annulé","Cancelado","Abgesagt"],
 ["Cerca persone","Find people","Chercher des gens","Buscar personas","Leute finden"],
 ["Portafoglio","Wallet","Portefeuille","Cartera","Geldbörse"],
 ["Tu","You","Toi","Tú","Du"],
@@ -2027,6 +2255,9 @@ $("chiamataInArrivo").addEventListener("click", () => {
   if(st) window.open(indirizzoStanza(st), "_blank", "noopener");
 });
 
+$("bProponi").addEventListener("click", nuovoIncontro);
+$("bInviaIncontro").addEventListener("click", inviaIncontro);
+$("bAnnullaIncontro").addEventListener("click", caricaIncontri);
 try{ lingua = localStorage.getItem("lingua") || "it"; }catch(e){}
 $("lingua").value = lingua;
 $("lingua").addEventListener("change", e => cambiaLingua(e.target.value));
