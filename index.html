@@ -50,6 +50,11 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+#avvisiTop{position:fixed;top:8px;left:8px;right:8px;z-index:70;display:flex;flex-direction:column;gap:8px;max-width:440px;margin:0 auto;pointer-events:none}
+.notifica{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:rgba(42,29,68,.97);border:1.5px solid var(--oro);box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer}
+.notifica .testo{flex:1;min-width:0;display:flex;flex-direction:column}
+.notifica .testo small{color:var(--tenue)}
+.notifica .chiudi{width:auto;margin:0;padding:4px 10px;background:transparent;color:var(--testo);border:0;font-size:1.3rem;line-height:1}
 .rigaChat .azione{width:auto;margin:0;padding:8px 16px;border-radius:999px;font-size:.9rem;flex:none}
 .testata{display:flex;align-items:center;gap:16px;margin:10px 0 6px}
 .testata h1{margin:0;font-family:"Playfair Display",Georgia,serif;font-size:1.9rem;letter-spacing:0}
@@ -396,6 +401,8 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <p id="annuncioStato" class="nota"></p>
     </div>
   </div>
+
+  <div id="avvisiTop"></div>
 
   <div id="profiloAperto" class="nascosto">
     <div class="visoreDentro">
@@ -949,7 +956,7 @@ async function caricaNovita(){
 async function profiliDi(ids){
   const m = {};
   if(!ids.length) return m;
-  const {data} = await sb.from("profiles").select("id,display_name,foto_url,citta").in("id", ids);
+  const {data} = await sb.from("profiles").select("id,display_name,foto_url,citta,eta").in("id", ids);
   (data || []).forEach(x => { m[x.id] = x; });
   return m;
 }
@@ -1278,7 +1285,57 @@ function rigaProfilo(p, cuori, stelle, conti){
   return t;
 }
 
+const avvisiChiusi = new Set();
+
+async function apriProfiloPerId(id){
+  const [r1, r2] = await Promise.all([
+    sb.from("profiles").select("*").eq("id", id).maybeSingle(),
+    sb.from("reazioni").select("target,tipo").eq("utente", utente.id)
+  ]);
+  if(!r1.data) return;
+  const cuori = new Set((r2.data || []).filter(r => r.tipo === "cuore").map(r => r.target));
+  const stelle = new Set((r2.data || []).filter(r => r.tipo === "stella").map(r => r.target));
+  apriProfilo(r1.data, cuori, stelle);
+}
+
+async function controllaAvvisi(){
+  if(!utente || document.hidden) return;
+  const da = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const {data} = await sb.from("avvisi").select("*").eq("per_id", utente.id)
+    .gt("creato_il", da).order("creato_il", {ascending: false}).limit(12);
+  const visti = new Set(), voci = [];
+  (data || []).forEach(a => {
+    const k = a.da_id + a.tipo;
+    if(visti.has(k)) return;
+    visti.add(k);
+    if(!avvisiChiusi.has(a.id)) voci.push(a);
+  });
+  const pr = await profiliDi([...new Set(voci.map(a => a.da_id))]);
+  const box = $("avvisiTop");
+  box.textContent = "";
+  const frasi = {cuore: "ti ha messo ♥", stella: "ti ha messo ★", visita: "ha visitato il tuo profilo"};
+  voci.slice(0, 4).forEach(a => {
+    const p = pr[a.da_id];
+    const n = el("div", "notifica");
+    const av = avatar(p && p.foto_url, false);
+    const dot = av.querySelector(".pallina");
+    if(dot) dot.remove();
+    n.appendChild(av);
+    const t = el("span", "testo");
+    t.appendChild(el("b", "", ((p && p.display_name) || "Utente") + (p && p.eta ? ", " + p.eta : "")));
+    t.appendChild(el("small", "", tr(frasi[a.tipo]) + " · " + tempoFa(a.creato_il)));
+    n.appendChild(t);
+    const x = el("button", "chiudi", "×");
+    x.setAttribute("aria-label", "Chiudi");
+    x.addEventListener("click", e => { e.stopPropagation(); avvisiChiusi.add(a.id); n.remove(); });
+    n.appendChild(x);
+    n.addEventListener("click", () => { avvisiChiusi.add(a.id); n.remove(); apriProfiloPerId(a.da_id); });
+    box.appendChild(n);
+  });
+}
+
 async function apriProfilo(p, cuori, stelle){
+  sb.rpc("registra_visita", {destinatario: p.id}).then(() => {});
   onlineSet = await chiOnline([p.id]);
   const c = $("profiloContenuto");
   c.textContent = "";
@@ -1495,6 +1552,8 @@ function avviaPresenza(){
   const batti = () => { if(!document.hidden){ sb.rpc("segna_online").then(() => {}); aggiornaNonLetti(); } };
   batti();
   setInterval(batti, 60000);
+  controllaAvvisi();
+  setInterval(controllaAvvisi, 10000);
   document.addEventListener("visibilitychange", batti);
 }
 
@@ -1991,6 +2050,9 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["ti ha messo ♥","liked you ♥","vous a mis ♥","te ha dado ♥","hat dir ♥ gegeben"],
+["ti ha messo ★","starred you ★","vous a mis ★","te ha dado ★","hat dir ★ gegeben"],
+["ha visitato il tuo profilo","visited your profile","a visité votre profil","ha visitado tu perfil","hat dein Profil besucht"],
 ["Cerca per nome","Search by name","Chercher par nom","Buscar por nombre","Nach Namen suchen"],
 ["Cambia","Change","Changer","Cambiar","Ändern"],
 ["Scegli","Choose","Choisir","Elegir","Wählen"],
