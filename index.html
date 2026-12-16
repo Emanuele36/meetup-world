@@ -1298,7 +1298,7 @@ async function apriProfiloPerId(id){
   apriProfilo(r1.data, cuori, stelle);
 }
 
-const DURATA_AVVISO_MS = 1000;
+const DURATA_AVVISO_MS = 30000;
 const avvisiVisti = new Set();
 let primoControllo = true;
 
@@ -1320,6 +1320,13 @@ async function mostraAvviso(a){
   t.appendChild(el("b", "", ((p && p.display_name) || "Utente") + (p && p.eta ? ", " + p.eta : "")));
   t.appendChild(el("small", "", tr(f)));
   n.appendChild(t);
+  const chiave = a.da_id + a.tipo + (a.album_id || "");
+  n.dataset.k = chiave;
+  box.querySelectorAll("[data-k]").forEach(x => { if(x.dataset.k === chiave) x.remove(); });
+  const x = el("button", "chiudi", "×");
+  x.setAttribute("aria-label", "Chiudi");
+  x.addEventListener("click", e => { e.stopPropagation(); n.remove(); });
+  n.appendChild(x);
   n.addEventListener("click", async () => {
     n.remove();
     if(a.album_id){
