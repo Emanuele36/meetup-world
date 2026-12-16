@@ -322,9 +322,15 @@ audio{width:100%;min-width:230px;margin-top:6px}
       <button id="bProponi" style="margin-top:0">Proponi un incontro</button>
       <div id="elencoIncontri" style="margin-top:12px"></div>
     </div>
+    <div id="incScegli" class="nascosto">
+      <h2 style="margin-top:0">Con chi</h2>
+      <input id="iCerca" placeholder="Cerca per nome">
+      <div id="iElenco" style="margin-top:8px"></div>
+      <button id="bAnnullaScelta" class="secondario">Annulla</button>
+    </div>
     <div id="incNuovo" class="carta nascosto">
-      <label for="iDest" style="margin-top:0">Con chi</label>
-      <select id="iDest"></select>
+      <label style="margin-top:0">Con chi</label>
+      <div id="iPersona"></div>
       <label for="iQuando">Quando</label>
       <input id="iQuando" type="datetime-local">
       <label for="iLuogo">Dove</label>
@@ -622,7 +628,9 @@ function vai(s){
   if(s === "profilo") caricaMioAlbum();
   if(s === "preferiti") caricaPreferiti();
   if(s === "novita") caricaNovita();
-  if(s === "incontri") caricaIncontri();
+  if(s === "incontri"){
+    if(apriFormIncontro){ apriFormIncontro = false; preparaFormIncontro(); } else caricaIncontri();
+  }
   if(s === "videochiamate"){ caricaVideochiamate(); timer = setInterval(caricaVideochiamate, 10000); }
   if(s === "posta"){ cassetta = "ricevute"; caricaPosta(); }
 }
@@ -1007,9 +1015,49 @@ async function caricaVideochiamate(){
   });
 }
 
+let incDest = null, apriFormIncontro = false, tCerca;
+
 function mostraIncontri(v){
   $("incLista").classList.toggle("nascosto", v !== "lista");
+  $("incScegli").classList.toggle("nascosto", v !== "scegli");
   $("incNuovo").classList.toggle("nascosto", v !== "nuovo");
+}
+
+async function elencoPersone(){
+  const box = $("iElenco");
+  box.textContent = "Carico i profili...";
+  let q = sb.from("profiles").select("id,display_name,foto_url,citta").neq("id", utente.id)
+    .not("display_name", "is", null).order("display_name", {ascending: true}).limit(50);
+  const t = $("iCerca").value.trim();
+  if(t) q = q.ilike("display_name", "%" + t + "%");
+  const {data, error} = await q;
+  if(error) return avviso("Non riesco a caricare i profili: " + error.message, "err");
+  const on = await chiOnline((data || []).map(x => x.id));
+  box.textContent = "";
+  if(!data.length) box.appendChild(el("p", "nota", "Nessun profilo trovato."));
+  data.forEach(x => box.appendChild(rigaPersona(x, x.citta, on.has(x.id), tr("Scegli"), () => sceltaPersona(x))));
+}
+
+function sceltaPersona(x){
+  incDest = {id: x.id, nome: x.display_name, foto: x.foto_url, citta: x.citta};
+  preparaFormIncontro();
+}
+
+function preparaFormIncontro(){
+  mostraIncontri("nuovo");
+  const box = $("iPersona");
+  box.textContent = "";
+  const r = rigaPersona({display_name: incDest.nome, foto_url: incDest.foto}, incDest.citta, false, tr("Cambia"), () => nuovoIncontro());
+  const dot = r.querySelector(".pallina");
+  if(dot) dot.remove();
+  box.appendChild(r);
+  $("iQuando").value = ""; $("iLuogo").value = ""; $("iNota").value = "";
+}
+
+function incontroCon(p){
+  incDest = {id: p.id, nome: p.display_name, foto: p.foto_url, citta: p.citta};
+  apriFormIncontro = true;
+  vai("incontri");
 }
 
 function quandoTesto(iso){
@@ -1069,20 +1117,14 @@ async function caricaIncontri(){
 }
 
 async function nuovoIncontro(){
-  mostraIncontri("nuovo");
-  const {data} = await sb.from("profiles").select("id,display_name,citta").neq("id", utente.id).not("display_name", "is", null).limit(200);
-  const sel = $("iDest");
-  sel.textContent = "";
-  (data || []).forEach(x => {
-    const o = el("option", "", x.display_name + (x.citta ? " (" + x.citta + ")" : ""));
-    o.value = x.id;
-    sel.appendChild(o);
-  });
-  $("iQuando").value = ""; $("iLuogo").value = ""; $("iNota").value = "";
+  incDest = null;
+  mostraIncontri("scegli");
+  $("iCerca").value = "";
+  await elencoPersone();
 }
 
 async function inviaIncontro(){
-  const dest = $("iDest").value, quando = $("iQuando").value;
+  const dest = incDest && incDest.id, quando = $("iQuando").value;
   if(!dest) return avviso("Scegli con chi vuoi incontrarti.", "err");
   if(!quando) return avviso("Scegli data e ora.", "err");
   const quandoISO = new Date(quando).toISOString();
@@ -1332,6 +1374,9 @@ function schedaProfilo(p, cuori, stelle){
   const b = el("button", "", "Scrivi a " + p.display_name);
   b.addEventListener("click", () => { conCh = {id: p.id, nome: p.display_name, foto: p.foto_url}; vai("chat"); });
   s.appendChild(b);
+  const bI = el("button", "secondario", "Proponi un incontro");
+  bI.addEventListener("click", () => incontroCon(p));
+  s.appendChild(bI);
   return s;
 }
 
@@ -1946,6 +1991,9 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["Cerca per nome","Search by name","Chercher par nom","Buscar por nombre","Nach Namen suchen"],
+["Cambia","Change","Changer","Cambiar","Ändern"],
+["Scegli","Choose","Choisir","Elegir","Wählen"],
 ["Incontri","Meetings","Rencontres","Citas","Treffen"],
 ["Videochiamate","Video calls","Appels vidéo","Videollamadas","Videoanrufe"],
 ["Persone online","People online","Personnes en ligne","Personas en línea","Personen online"],
@@ -2256,6 +2304,8 @@ $("chiamataInArrivo").addEventListener("click", () => {
 });
 
 $("bProponi").addEventListener("click", nuovoIncontro);
+$("iCerca").addEventListener("input", () => { clearTimeout(tCerca); tCerca = setTimeout(elencoPersone, 300); });
+$("bAnnullaScelta").addEventListener("click", caricaIncontri);
 $("bInviaIncontro").addEventListener("click", inviaIncontro);
 $("bAnnullaIncontro").addEventListener("click", caricaIncontri);
 try{ lingua = localStorage.getItem("lingua") || "it"; }catch(e){}
