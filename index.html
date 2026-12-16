@@ -1298,40 +1298,62 @@ async function apriProfiloPerId(id){
   apriProfilo(r1.data, cuori, stelle);
 }
 
-async function controllaAvvisi(){
-  if(!utente || document.hidden) return;
-  const da = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-  const {data} = await sb.from("avvisi").select("*").eq("per_id", utente.id)
-    .gt("creato_il", da).order("creato_il", {ascending: false}).limit(12);
-  const visti = new Set(), voci = [];
-  (data || []).forEach(a => {
-    const k = a.da_id + a.tipo;
-    if(visti.has(k)) return;
-    visti.add(k);
-    if(!avvisiChiusi.has(a.id)) voci.push(a);
-  });
-  const pr = await profiliDi([...new Set(voci.map(a => a.da_id))]);
+const DURATA_AVVISO_MS = 1000;
+const avvisiVisti = new Set();
+let primoControllo = true;
+
+async function mostraAvviso(a){
+  const pr = await profiliDi([a.da_id]);
+  const p = pr[a.da_id];
   const box = $("avvisiTop");
-  box.textContent = "";
-  const frasi = {cuore: "ti ha messo ♥", stella: "ti ha messo ★", visita: "ha visitato il tuo profilo"};
-  voci.slice(0, 4).forEach(a => {
-    const p = pr[a.da_id];
-    const n = el("div", "notifica");
-    const av = avatar(p && p.foto_url, false);
-    const dot = av.querySelector(".pallina");
-    if(dot) dot.remove();
-    n.appendChild(av);
-    const t = el("span", "testo");
-    t.appendChild(el("b", "", ((p && p.display_name) || "Utente") + (p && p.eta ? ", " + p.eta : "")));
-    t.appendChild(el("small", "", tr(frasi[a.tipo]) + " · " + tempoFa(a.creato_il)));
-    n.appendChild(t);
-    const x = el("button", "chiudi", "×");
-    x.setAttribute("aria-label", "Chiudi");
-    x.addEventListener("click", e => { e.stopPropagation(); avvisiChiusi.add(a.id); n.remove(); });
-    n.appendChild(x);
-    n.addEventListener("click", () => { avvisiChiusi.add(a.id); n.remove(); apriProfiloPerId(a.da_id); });
-    box.appendChild(n);
+  const n = el("div", "notifica");
+  const av = avatar(p && p.foto_url, false);
+  const dot = av.querySelector(".pallina");
+  if(dot) dot.remove();
+  n.appendChild(av);
+  let f = {cuore: "ti ha messo ♥", stella: "ti ha messo ★", visita: "ha visitato il tuo profilo"}[a.tipo] || "";
+  if(a.album_id){
+    const simbolo = a.tipo === "cuore" ? "♥" : "★";
+    f = "ha messo " + simbolo + (a.oggetto === "video" ? " a un tuo video" : " a una tua foto");
+  }
+  const t = el("span", "testo");
+  t.appendChild(el("b", "", ((p && p.display_name) || "Utente") + (p && p.eta ? ", " + p.eta : "")));
+  t.appendChild(el("small", "", tr(f)));
+  n.appendChild(t);
+  n.addEventListener("click", async () => {
+    n.remove();
+    if(a.album_id){
+      const {data:v} = await sb.from("album").select("id,utente,url,tipo").eq("id", a.album_id).maybeSingle();
+      if(v) apriVisore(v);
+    }else apriProfiloPerId(a.da_id);
   });
+  box.appendChild(n);
+  while(box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => n.remove(), DURATA_AVVISO_MS);
+}
+
+async function controllaAvvisi(){
+  if(!utente) return;
+  const da = new Date(Date.now() - 60 * 1000).toISOString();
+  const {data} = await sb.from("avvisi").select("*").eq("per_id", utente.id)
+    .gt("creato_il", da).order("creato_il", {ascending: true}).limit(20);
+  (data || []).forEach(a => {
+    if(avvisiVisti.has(a.id)) return;
+    avvisiVisti.add(a.id);
+    if(!primoControllo && !document.hidden) mostraAvviso(a);
+  });
+  primoControllo = false;
+}
+
+function avviaAvvisiInTempoReale(){
+  sb.channel("avvisi-" + utente.id)
+    .on("postgres_changes", {event: "INSERT", schema: "public", table: "avvisi", filter: "per_id=eq." + utente.id}, payload => {
+      const a = payload.new;
+      if(avvisiVisti.has(a.id)) return;
+      avvisiVisti.add(a.id);
+      if(!document.hidden) mostraAvviso(a);
+    })
+    .subscribe();
 }
 
 async function apriProfilo(p, cuori, stelle){
@@ -1553,7 +1575,8 @@ function avviaPresenza(){
   batti();
   setInterval(batti, 60000);
   controllaAvvisi();
-  setInterval(controllaAvvisi, 10000);
+  setInterval(controllaAvvisi, 4000);
+  avviaAvvisiInTempoReale();
   document.addEventListener("visibilitychange", batti);
 }
 
@@ -2050,6 +2073,10 @@ const RIGHE = [
 ["Il sito è riservato a chi ha almeno 18 anni.","This site is for people aged 18 or over.","Ce site est réservé aux personnes de 18 ans ou plus.","Este sitio es solo para mayores de 18 años.","Diese Seite ist nur für Personen ab 18 Jahren."],
 ["Lettera inviata.","Letter sent.","Lettre envoyée.","Carta enviada.","Brief gesendet."],
 ["Traduci","Translate","Traduire","Traducir","Übersetzen"],
+["ha messo ♥ a una tua foto","liked your photo ♥","a mis ♥ à votre photo","ha puesto ♥ a tu foto","hat deinem Foto ♥ gegeben"],
+["ha messo ♥ a un tuo video","liked your video ♥","a mis ♥ à votre vidéo","ha puesto ♥ a tu vídeo","hat deinem Video ♥ gegeben"],
+["ha messo ★ a una tua foto","starred your photo ★","a mis ★ à votre photo","ha puesto ★ a tu foto","hat deinem Foto ★ gegeben"],
+["ha messo ★ a un tuo video","starred your video ★","a mis ★ à votre vidéo","ha puesto ★ a tu vídeo","hat deinem Video ★ gegeben"],
 ["ti ha messo ♥","liked you ♥","vous a mis ♥","te ha dado ♥","hat dir ♥ gegeben"],
 ["ti ha messo ★","starred you ★","vous a mis ★","te ha dado ★","hat dir ★ gegeben"],
 ["ha visitato il tuo profilo","visited your profile","a visité votre profil","ha visitado tu perfil","hat dein Profil besucht"],
