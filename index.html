@@ -391,6 +391,24 @@ audio{width:100%;min-width:230px;margin-top:6px}
     <div id="cardAdmin" class="carta nascosto" style="margin-top:14px">
       <h2 style="margin-top:0">Statistiche (solo amministratore)</h2>
       <div id="statAdmin" class="nota"></div>
+      <details id="formAnnuncio" style="margin-top:12px">
+        <summary style="cursor:pointer;font-weight:700">Nuova pubblicità</summary>
+        <label for="aInserz">Inserzionista (chi paga)</label>
+        <input id="aInserz" maxlength="80">
+        <label for="aTitolo">Titolo</label>
+        <input id="aTitolo" maxlength="80">
+        <label for="aLink">Sito dell'inserzionista (https://...)</label>
+        <input id="aLink" type="url" placeholder="https://">
+        <label for="aFile">Video (massimo 45 MB)</label>
+        <input id="aFile" type="file" accept="video/*">
+        <label for="aPrezzo">Guadagno per ogni visualizzazione (€)</label>
+        <input id="aPrezzo" type="number" step="0.001" min="0" inputmode="decimal" placeholder="per esempio 0,03">
+        <label for="aBudget">Budget totale (€, vuoto = nessun limite)</label>
+        <input id="aBudget" type="number" step="1" min="0" inputmode="decimal">
+        <label for="aMonete">Monete date a chi guarda</label>
+        <input id="aMonete" type="number" min="1" max="20" value="3" inputmode="numeric">
+        <button id="bNuovoAnnuncio">Pubblica pubblicità</button>
+      </details>
     </div>
   </section>
 
@@ -2237,20 +2255,77 @@ async function caricaStatVideo(){
   $("statVideo").textContent = tr("Video guardati") + ": " + (t.count || 0) + " (" + tr("ultime 24 ore") + ": " + (o.count || 0) + "/10)";
 }
 
+function durataVideo(f){
+  return new Promise((ok, no) => {
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.onloadedmetadata = () => { const d = v.duration; URL.revokeObjectURL(v.src); ok(isFinite(d) ? d : 15); };
+    v.onerror = () => no(new Error("Video non leggibile"));
+    v.src = URL.createObjectURL(f);
+  });
+}
+
+async function creaAnnuncio(){
+  const f = $("aFile").files[0], titolo = $("aTitolo").value.trim(), link = $("aLink").value.trim();
+  if(!f || !titolo) return avviso("Servono un titolo e un video.", "err");
+  if(f.size > 45 * 1024 * 1024) return avviso("Il video supera i 45 MB.", "err");
+  if(link && !/^https:\/\//i.test(link)) return avviso("Il sito deve iniziare con https://", "err");
+  $("bNuovoAnnuncio").disabled = true;
+  try{
+    const secondi = await durataVideo(f);
+    const percorso = utente.id + "/annunci/" + Date.now();
+    const {error:e1} = await sb.storage.from("foto").upload(percorso, f, {contentType: f.type});
+    if(e1) throw e1;
+    const url = sb.storage.from("foto").getPublicUrl(percorso).data.publicUrl;
+    const {error} = await sb.from("annunci").insert({
+      titolo, url, link: link || null,
+      inserzionista: $("aInserz").value.trim() || null,
+      secondi: Math.min(120, Math.max(5, Math.round(secondi))),
+      prezzo: parseFloat($("aPrezzo").value) || 0,
+      budget: $("aBudget").value === "" ? null : parseFloat($("aBudget").value),
+      monete: Math.min(20, Math.max(1, parseInt($("aMonete").value, 10) || 3))
+    });
+    if(error) throw error;
+    ["aInserz", "aTitolo", "aLink", "aFile", "aPrezzo", "aBudget"].forEach(id => { $(id).value = ""; });
+    avviso("Pubblicità pubblicata.", "ok");
+    caricaStatistiche();
+  }catch(e){
+    avviso("Non è stato possibile pubblicare: " + (e.message || e), "err");
+  }finally{
+    $("bNuovoAnnuncio").disabled = false;
+  }
+}
+
 async function caricaStatistiche(){
   const card = $("cardAdmin"), box = $("statAdmin");
   const {data, error} = await sb.rpc("statistiche_pubblicita");
   if(error){ card.classList.add("nascosto"); return; }
   card.classList.remove("nascosto");
   box.textContent = "";
+  const euro = n => "€ " + Number(n || 0).toFixed(2);
+  const tot = el("p", "", "Guadagno totale dalle pubblicità: " + euro(data.guadagno));
+  tot.style.cssText = "font-size:1.1rem;font-weight:700;color:var(--oro)";
+  box.appendChild(tot);
   box.appendChild(el("p", "", "Foto e video visti: " + data.viste_album + " visualizzazioni su " + data.elementi_album + " elementi."));
   const t = el("table");
   const intest = el("tr");
-  ["Pubblicità", "Totale", "24 ore", "7 giorni", "30 giorni"].forEach(x => intest.appendChild(el("th", "", x)));
+  ["Pubblicità", "Viste", "24 ore", "Guadagno", ""].forEach(x => intest.appendChild(el("th", "", x)));
   t.appendChild(intest);
   (data.annunci || []).forEach(a => {
     const r = el("tr");
-    [a.titolo + (a.attivo ? "" : " (spento)"), a.totale, a.ore24, a.giorni7, a.giorni30].forEach(x => r.appendChild(el("td", "", String(x))));
+    const nome = a.titolo + (a.inserzionista ? " (" + a.inserzionista + ")" : "") + (a.attivo ? "" : " - spenta");
+    const guad = euro(a.speso) + (a.budget !== null && a.budget !== undefined ? " / " + euro(a.budget) : "");
+    [nome, a.totale, a.ore24, guad].forEach(x => r.appendChild(el("td", "", String(x))));
+    const c = el("td");
+    const b = el("button", "secondario", a.attivo ? "Spegni" : "Accendi");
+    b.style.cssText = "width:auto;margin:0;padding:3px 10px;font-size:.8rem";
+    b.addEventListener("click", async () => {
+      const {error:e} = await sb.from("annunci").update({attivo: !a.attivo}).eq("id", a.id);
+      if(e) return avviso("Non riesco ad aggiornare: " + e.message, "err");
+      caricaStatistiche();
+    });
+    c.appendChild(b);
+    r.appendChild(c);
     t.appendChild(r);
   });
   box.appendChild(t);
@@ -2400,6 +2475,7 @@ $("chiamataInArrivo").addEventListener("click", () => {
 });
 
 $("bProponi").addEventListener("click", nuovoIncontro);
+$("bNuovoAnnuncio").addEventListener("click", creaAnnuncio);
 $("iCerca").addEventListener("input", () => { clearTimeout(tCerca); tCerca = setTimeout(elencoPersone, 300); });
 $("bAnnullaScelta").addEventListener("click", caricaIncontri);
 $("bInviaIncontro").addEventListener("click", inviaIncontro);
