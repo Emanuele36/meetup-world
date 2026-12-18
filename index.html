@@ -50,6 +50,7 @@ button:disabled{opacity:.6}
 .griglia .voce .chips{gap:4px;margin:4px 0 0}
 .griglia .voce .chip{position:static;padding:2px 8px;font-size:.8rem}
 .commento .chips{margin-top:6px}
+@media (max-width: 899px){ #cardAdmin{display:none !important} }
 #avvisiTop{position:fixed;top:8px;left:8px;right:8px;z-index:70;display:flex;flex-direction:column;gap:8px;max-width:440px;margin:0 auto;pointer-events:none}
 .notifica{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:rgba(42,29,68,.97);border:1.5px solid var(--oro);box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer}
 .notifica .testo{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -139,6 +140,30 @@ audio{width:100%;min-width:230px;margin-top:6px}
   background:#1b1230;border-radius:12px;padding:12px 14px;margin-top:18px}
 .monete b{color:var(--oro);font-size:1.3rem}
 .nascosto{display:none !important}
+@media (min-width:700px){
+  main{max-width:920px;padding:24px 28px 56px}
+  .visoreDentro{max-width:760px}
+  #avvisiTop{max-width:560px}
+  .grigliaProfili{grid-template-columns:repeat(3,1fr)}
+  .griglia{grid-template-columns:repeat(5,1fr)}
+  #feedNovita{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;align-items:start}
+  #feedNovita > h2,#feedNovita > p{grid-column:1/-1}
+  #feedNovita .feed{margin-top:0}
+  #elencoProfili:not(.grigliaProfili),#prefProfili{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;align-items:start}
+  #elencoProfili:not(.grigliaProfili) .scheda,#prefProfili .scheda{margin-top:0}
+  #elencoProfili:not(.grigliaProfili) .altri{grid-column:1/-1}
+  #messaggi{height:55vh;min-height:220px}
+  .bolla{max-width:60%}
+}
+@media (min-width:1100px){
+  main{max-width:1100px}
+  .grigliaProfili{grid-template-columns:repeat(4,1fr)}
+  #feedNovita{grid-template-columns:repeat(3,1fr)}
+}
+@media (orientation:landscape) and (max-height:500px){
+  #messaggi{height:45vh;min-height:140px}
+  .visoreDentro #visoreMedia img,.visoreDentro #visoreMedia video{max-height:50vh}
+}
 </style>
 </head>
 <body>
@@ -2343,7 +2368,7 @@ async function caricaBorsellino(){
   $("bProAnno").classList.toggle("nascosto", !!data.pro);
   $("vantaggi").classList.toggle("nascosto", !!data.pro);
   caricaStatVideo();
-  if(data.admin) caricaStatistiche(); else $("cardAdmin").classList.add("nascosto");
+  if(data.admin && window.matchMedia("(min-width: 900px)").matches) caricaStatistiche(); else $("cardAdmin").classList.add("nascosto");
 }
 
 function mostraAnnuncio(a){
